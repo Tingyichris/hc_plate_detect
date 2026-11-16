@@ -73,36 +73,28 @@ python main.py evaluate --help
 
 ## 攝影機自我檢查
 
-### 1. 查看可用攝影機
+USB 綁定完成後，日常使用只需要固定的邏輯 Camera ID：
 
 ```powershell
-python main.py --list-cameras
+python main.py --camera-id cam-2
 ```
 
-輸出會列出 OpenCV 使用的實體攝影機編號。後續使用 `--camera` 指定該編號。
+選取並保存 ROI：
 
-### 2. 開啟指定攝影機
+```powershell
+python main.py --camera-id cam-2 --select-roi
+```
+
+無畫面生產模式：
+
+```powershell
+python main.py --camera-id cam-2 --headless --autosave-seconds 5
+```
+
+只有尚未建立 USB 綁定或需要除錯時，才直接使用當次的 OpenCV index：
 
 ```powershell
 python main.py --camera 1
-```
-
-也可以使用完整的 `self-check` 寫法，兩者功能相同：
-
-```powershell
-python main.py self-check --camera 1
-```
-
-### 3. 選取並保存 ROI
-
-```powershell
-python main.py --camera 1 --select-roi
-```
-
-### 4. 無畫面生產模式
-
-```powershell
-python main.py --camera 1 --headless --autosave-seconds 5
 ```
 
 `--headless` 不開啟 OpenCV 視窗；`--autosave-seconds` 設定即時結果保存間隔。
@@ -111,10 +103,10 @@ python main.py --camera 1 --headless --autosave-seconds 5
 
 | 參數 | 功能 |
 |---|---|
-| `--camera N` | 指定 Windows/OpenCV 的實體攝影機編號。 |
-| `--list-cameras` | 掃描並列出可用攝影機。 |
-| `--camera-id ID` | 指定系統中的邏輯名稱，例如 `cam-2`。這不是實體攝影機編號。 |
-| `--peer-camera-id ID` | 指定 handoff 對端的邏輯攝影機名稱。 |
+| `--camera-id ID` | 使用保存的 USB 綁定開啟攝影機，日常啟動建議使用。 |
+| `--camera N` | 暫時指定本次 OpenCV index，僅供首次綁定或除錯。 |
+| `--list-cameras` | 掃描當次 index，僅供首次綁定或硬體異動。 |
+| `--peer-camera-id ID` | 臨時覆蓋保存的 handoff 對端名稱。 |
 | `--select-roi` | 重新選擇並保存四點 ROI。 |
 | `--headless` | 不顯示視窗，以連續模式執行。 |
 | `--autosave-seconds N` | 每隔 N 秒保存一次即時結果，預設為 5 秒。 |
@@ -163,7 +155,7 @@ python main.py camera-bind `
 python main.py camera-bindings
 ```
 
-### 4. 之後只用固定 Camera ID 啟動
+### 4. 日常啟動只用固定 Camera ID
 
 ```powershell
 python main.py --camera-id cam-2
@@ -187,37 +179,27 @@ python main.py --camera-id cam-2 --mqtt-camera-id test-cam --handoff-role off
 
 ## 雙鏡頭 Handoff
 
-先啟動上游鏡頭：
+綁定時已保存 upstream／downstream、MQTT Camera ID 與 peer Camera ID，日常啟動不需要重複輸入。
+
+在上游電腦啟動：
 
 ```powershell
-python main.py --camera 2 `
-  --handoff-role upstream `
-  --camera-id cam-2 `
-  --peer-camera-id cam-3 `
-  --mqtt-host 127.0.0.1 `
-  --mqtt-port 1883 `
-  --continuous-handoff
+python main.py --camera-id cam-2 --continuous-handoff
 ```
 
-再於另一個終端啟動下游鏡頭：
+在下游電腦啟動：
 
 ```powershell
-python main.py --camera 1 `
-  --handoff-role downstream `
-  --camera-id cam-3 `
-  --peer-camera-id cam-2 `
-  --mqtt-host 127.0.0.1 `
-  --mqtt-port 1883 `
-  --continuous-handoff
+python main.py --camera-id cam-3 --continuous-handoff
 ```
+
+若 MQTT Broker 不是設定中的預設位置，才加上 `--mqtt-host` 與 `--mqtt-port`。
 
 Handoff 相關參數：
 
 | 參數 | 功能 |
 |---|---|
-| `--handoff-role off` | 關閉雙鏡頭 handoff，這是預設值。 |
-| `--handoff-role upstream` | 將目前攝影機設為上游。 |
-| `--handoff-role downstream` | 將目前攝影機設為下游。 |
+| `--handoff-role ...` | 臨時覆蓋綁定中保存的角色。 |
 | `--mqtt-host HOST` | MQTT Broker 位址。 |
 | `--mqtt-port PORT` | MQTT Broker 連接埠。 |
 | `--continuous-handoff` | 啟用不需按 `B` 的連續 handoff 模式。 |
@@ -249,7 +231,7 @@ python main.py detect --camera-id cam-2
 啟動顏色校正：
 
 ```powershell
-python main.py color-calibration --camera 1
+python main.py color-calibration --camera-id cam-2
 ```
 
 開啟畫面後，請按照以下方式操作：
