@@ -1,11 +1,11 @@
 # Project instructions
 
-All work in this directory must follow `EXPERIMENT_STANDARD.md`.
+All work in this directory must follow `README/實驗與決策標準.md`.
 
 Before changing detection, tracking, MQTT handoff, alignment, removal
 classification, evaluation, or reporting behavior:
 
-1. Read `EXPERIMENT_STANDARD.md` completely.
+1. Read `README/實驗與決策標準.md` completely.
 2. Preserve raw evidence and keep predictions separate from ground truth.
 3. Make every algorithm decision traceable to evidence, candidates, costs,
    thresholds, and code/configuration version.
