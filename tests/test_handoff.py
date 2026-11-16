@@ -10,6 +10,72 @@ from app.models.handoff import HandoffMQTT, align_monotonic_events
 
 
 class HandoffTest(unittest.TestCase):
+    def test_dual_node_matches_upstream_and_relays_same_handoff_id(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            handoff = HandoffMQTT(
+                role="both", camera_id="cam-2", peer_camera_id="",
+                upstream_camera_id="cam-1", downstream_camera_id="cam-3",
+                output_directory=Path(temporary_directory),
+            )
+            internal_events = []
+            hc_events = []
+            handoff._publish = (
+                lambda kind, body: internal_events.append((kind, body)) or True
+            )
+            handoff._publish_hc_event = (
+                lambda event, plate_id, color, local_pass_id, extra=None:
+                hc_events.append((event, plate_id, extra or {})) or True
+            )
+
+            class Message:
+                payload = json.dumps({
+                    "schema": 1,
+                    "message_id": "cam-1-pass-8",
+                    "camera_id": "cam-1",
+                    "role": "both",
+                    "session_id": "cam-1-session",
+                    "kind": "plate_detected",
+                    "upstream_pass_id": 8,
+                    "sequence": 8,
+                    "handoff_id": "plate-global-123",
+                    "lap_id": 1,
+                    "timestamp": time.time() - 3.8,
+                    "color": "orange",
+                }).encode("utf-8")
+
+            handoff._on_message(None, None, Message())
+            state = {"pass_id": 21, "lap_id": 1, "first_seen_unix": time.time()}
+            self.assertEqual(handoff.match_downstream_entry(state), "orange")
+            self.assertEqual(state["handoff_id"], "plate-global-123")
+
+            handoff.publish_detected_plate(state, "orange", 0.93, 2)
+            relayed = next(body for kind, body in internal_events if kind == "plate_detected")
+            self.assertEqual(relayed["handoff_id"], "plate-global-123")
+            self.assertEqual([item[0] for item in hc_events], ["entry"])
+            self.assertEqual(hc_events[0][2]["handoff_id"], "plate-global-123")
+
+    def test_dual_node_subscribes_only_to_immediate_neighbors(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            handoff = HandoffMQTT(
+                role="both", camera_id="cam-2", peer_camera_id="",
+                upstream_camera_id="cam-1", downstream_camera_id="cam-3",
+                output_directory=Path(temporary_directory),
+            )
+            subscriptions = []
+
+            class Client:
+                def subscribe(self, topic, qos):
+                    subscriptions.append((topic, qos))
+
+            handoff._publish = lambda *_args, **_kwargs: True
+            handoff._publish_hc_status = lambda *_args, **_kwargs: True
+            handoff._on_connect(Client(), None, None, 0)
+            self.assertEqual(subscriptions, [
+                ("plate-self-check/handoff/v1/event/cam-1", 1),
+                ("plate-self-check/handoff/v1/status/cam-1", 1),
+                ("plate-self-check/handoff/v1/status/cam-3", 1),
+            ])
+
     def test_hc_event_contract_and_topic(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             handoff = HandoffMQTT(
@@ -85,6 +151,10 @@ class HandoffTest(unittest.TestCase):
             handoff.match_downstream_entry(state)
             handoff.match_downstream_entry(state)
             self.assertEqual(hc_events, [])
+            handoff._matched_by_pass[5] = {
+                "session_id": "cam-2-test", "sequence": 1,
+                "handoff_id": "cam-2-test:1",
+            }
             handoff.publish_downstream_entry(state, "yellow")
             handoff.publish_downstream_entry(state, "yellow")
             handoff.finalize_downstream_removed(state)

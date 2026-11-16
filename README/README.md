@@ -38,13 +38,11 @@ python main.py --help
 python main.py --list-cameras
 ```
 
-建立 USB 綁定後，日常啟動只需指定固定 Camera ID：
+建立 USB 綁定後，每顆鏡頭都會同時接收上游並通知下游；日常啟動只需指定
+自己的固定 Camera ID：
 
 ```powershell
-# 上游
 python main.py --camera-id cam-2 --continuous-handoff
-
-# 下游
 python main.py --camera-id cam-3 --continuous-handoff
 ```
 

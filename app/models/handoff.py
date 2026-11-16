@@ -1,8 +1,9 @@
-"""MQTT handoff domain model for the two-camera distance self-check.
+"""MQTT handoff domain model for adjacent cameras on a continuous belt.
 
-The upstream camera publishes a locked plate result.  The downstream camera
-matches arrivals in FIFO order, without using color, and only then compares
-its independently locked color with the upstream reference.
+Each camera can simultaneously consume its immediate upstream camera, match
+arrivals without using colour, and publish its own lifecycle for the immediate
+downstream camera.  Legacy one-way roles remain accepted for replay tests and
+old saved bindings.
 """
 
 from __future__ import annotations
@@ -481,10 +482,32 @@ class HandoffMQTT:
         password: str = "",
         qos: int = 1,
         matching_mode: str = "fifo",
+        upstream_camera_id: str = "",
+        downstream_camera_id: str = "",
     ) -> None:
-        self.role = role
+        if role not in {"off", "upstream", "downstream", "both"}:
+            raise ValueError("role must be off, upstream, downstream, or both")
+        legacy_peer = str(peer_camera_id).strip()
+        upstream_id = str(upstream_camera_id).strip()
+        downstream_id = str(downstream_camera_id).strip()
+        if not upstream_id and role == "downstream":
+            upstream_id = legacy_peer
+        if not downstream_id and role == "upstream":
+            downstream_id = legacy_peer
+        self.receives_upstream = bool(upstream_id) and role in {"downstream", "both"}
+        self.publishes_downstream = bool(downstream_id) and role in {"upstream", "both"}
+        self.role = (
+            "both" if self.receives_upstream and self.publishes_downstream
+            else "downstream" if self.receives_upstream
+            else "upstream" if self.publishes_downstream
+            else "off"
+        )
         self.camera_id = camera_id
-        self.peer_camera_id = peer_camera_id
+        self.upstream_camera_id = upstream_id
+        self.downstream_camera_id = downstream_id
+        # Kept for the existing two-camera report schema.  In dual mode the
+        # report describes the inbound edge, so its peer is the upstream node.
+        self.peer_camera_id = upstream_id or downstream_id or legacy_peer
         self.output_directory = Path(output_directory)
         self.host = host
         self.port = int(port)
@@ -512,10 +535,10 @@ class HandoffMQTT:
         self._reported_unarrived: set[tuple[str, int]] = set()
         self.rows: list[dict] = []
         self.events: list[dict] = []
-        self.stats = {
-            camera_id: self._empty_stats(),
-            peer_camera_id: self._empty_stats(),
+        camera_ids = {
+            item for item in (camera_id, upstream_id, downstream_id) if item
         }
+        self.stats = {item: self._empty_stats() for item in camera_ids}
 
         callback_api = getattr(mqtt, "CallbackAPIVersion", None)
         if callback_api is not None:
@@ -588,8 +611,17 @@ class HandoffMQTT:
                 stats["reconnect_count"] += 1
             self._ever_connected = True
             self._connected = True
-        client.subscribe(f"{TOPIC_ROOT}/event/+", qos=self.qos)
-        client.subscribe(f"{TOPIC_ROOT}/status/+", qos=self.qos)
+        if self.receives_upstream:
+            client.subscribe(
+                f"{TOPIC_ROOT}/event/{self.upstream_camera_id}", qos=self.qos
+            )
+            client.subscribe(
+                f"{TOPIC_ROOT}/status/{self.upstream_camera_id}", qos=self.qos
+            )
+        if self.publishes_downstream and self.downstream_camera_id:
+            client.subscribe(
+                f"{TOPIC_ROOT}/status/{self.downstream_camera_id}", qos=self.qos
+            )
         self._publish("status", {"state": "online"})
         self._publish_hc_status("online")
 
@@ -686,7 +718,11 @@ class HandoffMQTT:
         )
 
     def _hc_plate_id(self, state: dict) -> int:
-        if self.role == "upstream" and state.get("handoff_sequence") is not None:
+        if (
+            not self.receives_upstream
+            and self.publishes_downstream
+            and state.get("handoff_sequence") is not None
+        ):
             return int(state["handoff_sequence"])
         return int(state["pass_id"])
 
@@ -733,15 +769,15 @@ class HandoffMQTT:
                 if stats.get("_gap_marker") != marker:
                     stats["heartbeat_gaps"] += 1
                     stats["_gap_marker"] = marker
-        if self.role == "downstream" and self.matching_mode == "dp":
+        if self.receives_upstream and self.matching_mode == "dp":
             with self._lock:
                 self._recompute_live_alignment()
-        elif self.role == "downstream":
+        elif self.receives_upstream:
             with self._lock:
                 self._expire_overdue_pending(now)
 
     def _recompute_live_alignment(self) -> None:
-        if self.role != "downstream" or self.matching_mode != "dp":
+        if not self.receives_upstream or self.matching_mode != "dp":
             return
         upstream = sorted(
             (
@@ -780,7 +816,7 @@ class HandoffMQTT:
                     int(target.get("pass_id", 0)),
                 )
                 candidates.append({
-                    "source_camera_id": self.peer_camera_id,
+                    "source_camera_id": self.upstream_camera_id,
                     "source_local_pass_id": pair[0],
                     "source_sequence": source.get("sequence", ""),
                     "target_camera_id": self.camera_id,
@@ -870,7 +906,7 @@ class HandoffMQTT:
         self._publish("lap_start", {"lap_id": int(lap_id)})
 
     def publish_locked_plate(self, state: dict) -> None:
-        if self.role != "upstream" or not state.get("final_color"):
+        if not self.publishes_downstream or not state.get("final_color"):
             return
         sequence = self._next_sequence
         self._next_sequence += 1
@@ -894,7 +930,7 @@ class HandoffMQTT:
         self, state: dict, color: str, confidence: float | None, observations: int
     ) -> bool:
         """Publish a reversible upstream lifecycle as soon as one plate is credible."""
-        if self.role != "upstream" or not color:
+        if not self.publishes_downstream or not color:
             return False
         if state.get("handoff_detected"):
             previous = str(state.get("handoff_color", ""))
@@ -907,13 +943,18 @@ class HandoffMQTT:
                     "color": str(color),
                     "confidence": confidence,
                     "observations": int(observations),
+                    "handoff_id": str(
+                        state.get("handoff_id")
+                        or f"{self.session_id}:{int(state['handoff_sequence'])}"
+                    ),
                 })
                 self._publish_hc_event(
                     "update", int(state["handoff_sequence"]), str(color),
                     int(state["pass_id"]),
                     {
-                        "handoff_id": (
-                            f"{self.session_id}:{int(state['handoff_sequence'])}"
+                        "handoff_id": str(
+                            state.get("handoff_id")
+                            or f"{self.session_id}:{int(state['handoff_sequence'])}"
                         ),
                         "status": "confirmed",
                     },
@@ -924,6 +965,13 @@ class HandoffMQTT:
         state["handoff_detected"] = True
         state["handoff_sequence"] = sequence
         state["handoff_color"] = str(color)
+        binding = self._matched_by_pass.get(int(state["pass_id"]))
+        handoff_id = str(
+            (binding or {}).get("handoff_id")
+            or state.get("handoff_id")
+            or f"{self.session_id}:{sequence}"
+        )
+        state["handoff_id"] = handoff_id
         ok = self._publish("plate_detected", {
             "lap_id": int(state["lap_id"]),
             "upstream_pass_id": int(state["pass_id"]),
@@ -931,6 +979,7 @@ class HandoffMQTT:
             "color": str(color),
             "confidence": confidence,
             "observations": int(observations),
+            "handoff_id": handoff_id,
         })
         print(
             f"UPSTREAM DETECTED #{sequence}: P{int(state['pass_id'])} "
@@ -939,7 +988,7 @@ class HandoffMQTT:
         self._publish_hc_event(
             "entry", sequence, str(color), int(state["pass_id"]),
             {
-                "handoff_id": f"{self.session_id}:{sequence}",
+                "handoff_id": handoff_id,
                 "status": "provisional",
                 "color_source": "upstream_local",
             },
@@ -948,7 +997,7 @@ class HandoffMQTT:
 
     def publish_final_plate(self, state: dict) -> None:
         """Finalize an already announced upstream ID after the exit line."""
-        if self.role != "upstream" or not state.get("final_color"):
+        if not self.publishes_downstream or not state.get("final_color"):
             return
         if not state.get("handoff_detected"):
             self.publish_detected_plate(
@@ -967,13 +1016,18 @@ class HandoffMQTT:
             "color": str(state["final_color"]),
             "confidence": state.get("final_confidence_median"),
             "observations": int(state.get("final_observations", 0)),
+            "handoff_id": str(
+                state.get("handoff_id")
+                or f"{self.session_id}:{int(state['handoff_sequence'])}"
+            ),
         })
         self._publish_hc_event(
             "exit", int(state["handoff_sequence"]),
             str(state["final_color"]), int(state["pass_id"]),
             {
-                "handoff_id": (
-                    f"{self.session_id}:{int(state['handoff_sequence'])}"
+                "handoff_id": str(
+                    state.get("handoff_id")
+                    or f"{self.session_id}:{int(state['handoff_sequence'])}"
                 ),
                 "status": "confirmed",
             },
@@ -982,7 +1036,7 @@ class HandoffMQTT:
     def publish_removed_plate(self, state: dict) -> None:
         """Cancel an early ID that disappeared before crossing the exit line."""
         if (
-            self.role != "upstream"
+            not self.publishes_downstream
             or not state.get("handoff_detected")
             or state.get("handoff_final")
             or state.get("handoff_removed")
@@ -995,11 +1049,22 @@ class HandoffMQTT:
             "sequence": int(state["handoff_sequence"]),
             "color": str(state.get("handoff_color", "")),
             "reason": "disappeared_before_exit",
+            "handoff_id": str(
+                state.get("handoff_id")
+                or f"{self.session_id}:{int(state['handoff_sequence'])}"
+            ),
         })
         self._publish_hc_event(
             "catch", int(state["handoff_sequence"]),
             str(state.get("handoff_color", "unknown")), int(state["pass_id"]),
-            {"event_id": self._removal_event_id(state), "status": "confirmed"},
+            {
+                "event_id": self._removal_event_id(state),
+                "handoff_id": str(
+                    state.get("handoff_id")
+                    or f"{self.session_id}:{int(state['handoff_sequence'])}"
+                ),
+                "status": "confirmed",
+            },
         )
 
     def _on_message(self, _client, _userdata, message) -> None:
@@ -1054,8 +1119,8 @@ class HandoffMQTT:
             }
             self.events.append(received_event)
             if (
-                self.role == "downstream"
-                and camera_id == self.peer_camera_id
+                self.receives_upstream
+                and camera_id == self.upstream_camera_id
                 and kind in {
                     "plate_detected", "plate_updated", "plate_final",
                     "plate_removed", "plate_locked",
@@ -1074,6 +1139,10 @@ class HandoffMQTT:
                     entry = {
                         **payload,
                         "received_at": now,
+                        "handoff_id": str(
+                            payload.get("handoff_id")
+                            or f"{payload.get('session_id', '')}:{sequence}"
+                        ),
                         "final_received": kind == "plate_locked",
                     }
                     self._upstream_lifecycle[lifecycle_key] = entry
@@ -1165,7 +1234,7 @@ class HandoffMQTT:
         self, state: dict, color: str, provisional: bool = False
     ) -> bool:
         """Publish one shared-ID entry, then update it after local confirmation."""
-        if self.role != "downstream":
+        if not self.receives_upstream:
             return False
         operational_color = str(color or "unknown")
         if operational_color == "unknown":
@@ -1173,8 +1242,9 @@ class HandoffMQTT:
         binding = self._matched_by_pass.get(int(state["pass_id"]))
         if binding is None:
             return False
-        handoff_id = (
-            f"{binding.get('session_id', '')}:{int(binding.get('sequence', 0))}"
+        handoff_id = str(
+            binding.get("handoff_id")
+            or f"{binding.get('session_id', '')}:{int(binding.get('sequence', 0))}"
         )
         if state.get("hc_entry_published"):
             if provisional or state.get("hc_color_confirmed"):
@@ -1205,7 +1275,7 @@ class HandoffMQTT:
 
     def match_downstream_entry(self, state: dict) -> str:
         """Register a local entry and return its current provisional binding."""
-        if self.role != "downstream":
+        if not self.receives_upstream:
             return ""
         pass_id = int(state["pass_id"])
         with self._lock:
@@ -1221,11 +1291,21 @@ class HandoffMQTT:
             if self.matching_mode == "dp":
                 self._recompute_live_alignment()
                 binding = self._matched_by_pass.get(pass_id)
+                if binding:
+                    state["handoff_id"] = str(
+                        binding.get("handoff_id")
+                        or f"{binding.get('session_id', '')}:{int(binding.get('sequence', 0))}"
+                    )
                 return str(binding.get("color", "")) if binding else ""
             if pass_id in self._matched_by_pass:
                 binding = self._matched_by_pass[pass_id]
                 color = str(binding.get("color", ""))
-                self.publish_downstream_entry(state, color, provisional=True)
+                state["handoff_id"] = str(
+                    binding.get("handoff_id")
+                    or f"{binding.get('session_id', '')}:{int(binding.get('sequence', 0))}"
+                )
+                if not self.publishes_downstream:
+                    self.publish_downstream_entry(state, color, provisional=True)
                 return color
             now = time.time()
             self._expire_overdue_pending(now)
@@ -1243,6 +1323,10 @@ class HandoffMQTT:
             upstream["travel_time_s"] = travel_time
             binding = upstream
             self._matched_by_pass[pass_id] = binding
+            state["handoff_id"] = str(
+                binding.get("handoff_id")
+                or f"{binding.get('session_id', '')}:{int(binding.get('sequence', 0))}"
+            )
             self._publish("plate_claimed", {
                 "upstream_session_id": upstream.get("session_id", ""),
                 "upstream_pass_id": upstream.get("upstream_pass_id", ""),
@@ -1251,18 +1335,20 @@ class HandoffMQTT:
                 "downstream_first_seen_at": state.get("first_seen_unix", ""),
             })
             color = str(upstream.get("color", ""))
-            self.publish_downstream_entry(state, color, provisional=True)
+            if not self.publishes_downstream:
+                self.publish_downstream_entry(state, color, provisional=True)
             return color
 
     def finalize_downstream(self, state: dict) -> None:
-        if self.role != "downstream":
+        if not self.receives_upstream:
             return
         pass_id = int(state["pass_id"])
         with self._lock:
-            self.publish_downstream_entry(
-                state, str(state.get("final_color") or "unknown")
-            )
-            if not state.get("hc_exit_published"):
+            if not self.publishes_downstream:
+                self.publish_downstream_entry(
+                    state, str(state.get("final_color") or "unknown")
+                )
+            if not self.publishes_downstream and not state.get("hc_exit_published"):
                 state["hc_exit_published"] = True
                 self._publish_hc_event(
                     "exit", pass_id,
@@ -1374,7 +1460,7 @@ class HandoffMQTT:
 
     def finalize_downstream_removed(self, state: dict) -> None:
         """Record a plate that appeared at cam-2 but vanished before its exit."""
-        if self.role != "downstream":
+        if not self.receives_upstream:
             return
         pass_id = int(state["pass_id"])
         with self._lock:
@@ -1385,8 +1471,9 @@ class HandoffMQTT:
                 return
             votes = Counter(state.get("local_color_votes") or {})
             local_color = votes.most_common(1)[0][0] if votes else ""
-            self.publish_downstream_entry(state, local_color or "unknown")
-            if not state.get("hc_catch_published"):
+            if not self.publishes_downstream:
+                self.publish_downstream_entry(state, local_color or "unknown")
+            if not self.publishes_downstream and not state.get("hc_catch_published"):
                 state["hc_catch_published"] = True
                 self._publish_hc_event(
                     "catch", pass_id, local_color or "unknown", pass_id,
@@ -1437,11 +1524,17 @@ class HandoffMQTT:
             })
 
     def display_lines(self) -> list[str]:
-        peer = self.stats.get(self.peer_camera_id, {})
+        peer = self.stats.get(self.upstream_camera_id, {})
         return [
             f"handoff={self.role} mqtt={'up' if self._connected else 'down'}",
-            f"pending={len(self._pending)} result_rows={len(self.rows)} "
-            f"peer_flicker={peer.get('event_flickers', 0)}",
+            (
+                f"edge={self.upstream_camera_id or '-'}>{self.camera_id}>"
+                f"{self.downstream_camera_id or '-'}"
+            ),
+            (
+                f"pending={len(self._pending)} result_rows={len(self.rows)} "
+                f"peer_flicker={peer.get('event_flickers', 0)}"
+            ),
         ]
 
     @staticmethod
@@ -1539,7 +1632,7 @@ class HandoffMQTT:
         return summary, rows
 
     def _save_authoritative_alignment(self) -> None:
-        if self.role != "downstream":
+        if not self.receives_upstream:
             return
         if self.matching_mode == "dp":
             self._recompute_live_alignment()
@@ -1572,7 +1665,7 @@ class HandoffMQTT:
                 "configuration_hash": configuration_hash,
                 "decision_type": row["status"],
                 "location": {
-                    "source_camera_id": self.peer_camera_id,
+                    "source_camera_id": self.upstream_camera_id,
                     "target_camera_id": self.camera_id,
                 },
                 "source_event_refs": [row.get("upstream_pass_id")]
@@ -1640,7 +1733,7 @@ class HandoffMQTT:
 
     def save(self, finalize_pending: bool = True) -> None:
         self.output_directory.mkdir(parents=True, exist_ok=True)
-        lifecycle_direction = "sent" if self.role == "upstream" else "received"
+        lifecycle_direction = "sent" if self.publishes_downstream else "received"
         lifecycle_events = [
             event for event in self.events
             if event.get("kind") in {
@@ -1713,7 +1806,7 @@ class HandoffMQTT:
                 {key: event.get(key, "") for key in inventory_fields}
                 for event in inventory
             )
-        if self.role == "upstream":
+        if self.publishes_downstream:
             inventory_lines = [
                 "# 上游自動盤子清單", "",
                 f"共確認並發布 {len(inventory)} 盤。", "",
@@ -1731,7 +1824,7 @@ class HandoffMQTT:
                 "\n".join(inventory_lines) + "\n", encoding="utf-8"
             )
         if (
-            self.role == "downstream"
+            self.receives_upstream
             and finalize_pending
             and self.matching_mode == "fifo"
         ):
@@ -1856,6 +1949,8 @@ class HandoffMQTT:
             "role": self.role,
             "camera_id": self.camera_id,
             "peer_camera_id": self.peer_camera_id,
+            "upstream_camera_id": self.upstream_camera_id,
+            "downstream_camera_id": self.downstream_camera_id,
             "upstream_received": sent,
             "fifo_paired": fifo_paired,
             "color_agreement_count": correct,

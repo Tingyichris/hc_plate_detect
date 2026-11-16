@@ -18,7 +18,7 @@ Plate distance self-check
 
 Camera and color calibration:
   python main.py --list-cameras
-  python main.py camera-bind --camera CAMERA_INDEX --camera-id LOGICAL_ID
+  python main.py camera-bind --camera N --camera-id ID --upstream-camera-id UP --downstream-camera-id DOWN
   python main.py camera-bindings
   python main.py --camera-id LOGICAL_ID
   python main.py --camera CAMERA_INDEX [self-check options]

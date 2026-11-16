@@ -33,12 +33,13 @@ from cv2_enumerate_cameras import enumerate_cameras
 # The detector and self-check now live in one project and share this package.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+from app.models.handoff import HandoffMQTT
 from plate_detector import constants as const
 from plate_detector import detector as det
 from plate_detector import supervision as sv
-from plate_detector.inference_sdk import InferenceConfiguration, InferenceHTTPClient
 from plate_detector.camera_registry import binding_for, resolve_camera_index
-from app.models.handoff import HandoffMQTT
+from plate_detector.inference_sdk import InferenceConfiguration, InferenceHTTPClient
+from plate_detector.topology import fetch_camera_neighbors
 
 
 # ---------------------------------------------------------------------------
@@ -151,8 +152,12 @@ def parse_args():
         help="draw and save this self-check project's four-point ROI",
     )
     parser.add_argument(
-        "--handoff-role", choices=("off", "upstream", "downstream"),
-        default=None, help="enable two-camera MQTT handoff validation",
+        "--handoff-role", choices=("off", "upstream", "downstream", "both"),
+        default=None, help="legacy override; neighbor IDs are preferred",
+    )
+    parser.add_argument(
+        "--no-handoff", action="store_true",
+        help="disable saved/backend handoff topology for this run",
     )
     parser.add_argument("--camera-id", default="", help="logical camera ID, e.g. cam-3")
     parser.add_argument(
@@ -161,11 +166,27 @@ def parse_args():
         help="MQTT camera ID; defaults to the saved binding or --camera-id",
     )
     parser.add_argument("--peer-camera-id", default="", help="other handoff camera ID")
+    parser.add_argument(
+        "--upstream-camera-id", default="",
+        help="immediate upstream MQTT camera ID",
+    )
+    parser.add_argument(
+        "--downstream-camera-id", default="",
+        help="immediate downstream MQTT camera ID",
+    )
     parser.add_argument("--mqtt-host", default=str(const.REPORT_MQTT_BROKER_HOST))
     parser.add_argument("--mqtt-port", type=int, default=int(const.REPORT_MQTT_BROKER_PORT))
     parser.add_argument(
         "--matching-mode", choices=("fifo",), default="fifo",
         help="cross-camera matching engine (production uses original FIFO)",
+    )
+    parser.add_argument(
+        "--backend-url", default=str(const.TOPOLOGY_BACKEND_URL),
+        help="backend base URL; active map supplies immediate neighbours",
+    )
+    parser.add_argument(
+        "--backend-service-token", default=str(const.TOPOLOGY_SERVICE_TOKEN),
+        help="optional service token for the active-map request",
     )
     parser.add_argument(
         "--continuous-handoff", action="store_true",
@@ -466,6 +487,15 @@ class SelfCheckRecorder:
         self.external_expected = external_expected
         self.continuous_mode = continuous_mode
 
+    def _publishes_downstream(self) -> bool:
+        """Support both dual nodes and legacy test/one-way handoff objects."""
+        return bool(
+            self.handoff is not None
+            and getattr(
+                self.handoff, "publishes_downstream", not self.external_expected
+            )
+        )
+
     def start_color_cycle(self) -> None:
         self.current_lap_id += 1
         self.evaluation_active = True
@@ -667,7 +697,7 @@ class SelfCheckRecorder:
         if self.handoff is not None:
             if self.external_expected:
                 self.handoff.finalize_downstream(state)
-            else:
+            if self._publishes_downstream():
                 publish_allowed = True
                 if self.continuous_mode:
                     publish_allowed = (
@@ -693,7 +723,7 @@ class SelfCheckRecorder:
         """Announce a continuous-mode upstream plate after two stable votes."""
         if (
             self.handoff is None
-            or self.external_expected
+            or not self._publishes_downstream()
             or not self.continuous_mode
             or state.get("decision_locked")
             or float(state.get("min_distance", TRACK_LENGTH_CM))
@@ -762,7 +792,7 @@ class SelfCheckRecorder:
                 self.handoff.finalize_downstream_removed(state)
             if (
                 self.handoff is not None
-                and not self.external_expected
+                and self._publishes_downstream()
                 and self.continuous_mode
                 and not state["decision_locked"]
             ):
@@ -874,25 +904,6 @@ class SelfCheckRecorder:
             pass_id = int(pass_state["pass_id"])
             lap_id = int(pass_state["lap_id"])
             expected_color = str(pass_state["expected_color"])
-            # The live map must not wait for the 5 cm measurement buffer and
-            # two-row reporting gate. The detector's stable colour plus a high
-            # confidence observation is enough to create a reversible,
-            # provisional lifecycle; the normal votes below still confirm it.
-            if (
-                self.handoff is not None
-                and not self.external_expected
-                and self.continuous_mode
-            ):
-                provisional_color = str(
-                    instance.get("stable_color", "unknown") or "unknown"
-                )
-                if (
-                    provisional_color != "unknown"
-                    and confidence >= PASS_RECONNECT_COLOR_MIN_CONFIDENCE
-                ):
-                    self.handoff.publish_detected_plate(
-                        pass_state, provisional_color, confidence, 1
-                    )
             if (
                 self.handoff is not None
                 and self.external_expected
@@ -910,6 +921,25 @@ class SelfCheckRecorder:
                         pass_state["upstream_sequence"] = binding.get("sequence")
                         pass_state["upstream_published_at"] = binding.get("timestamp")
                         pass_state["mqtt_received_at"] = binding.get("received_at")
+            # Match the inbound edge first so the same handoff_id can be
+            # relayed immediately to this camera's downstream neighbour.
+            if (
+                self.handoff is not None
+                and self._publishes_downstream()
+                and self.continuous_mode
+                and float(pass_state.get("min_distance", TRACK_LENGTH_CM))
+                <= CONTINUOUS_MAX_FIRST_DISTANCE_CM
+            ):
+                provisional_color = str(
+                    instance.get("stable_color", "unknown") or "unknown"
+                )
+                if (
+                    provisional_color != "unknown"
+                    and confidence >= PASS_RECONNECT_COLOR_MIN_CONFIDENCE
+                ):
+                    self.handoff.publish_detected_plate(
+                        pass_state, provisional_color, confidence, 1
+                    )
             instance["pass_id"] = pass_id
             instance["lap_id"] = lap_id
             instance["expected_color"] = expected_color
@@ -934,7 +964,11 @@ class SelfCheckRecorder:
                 and confidence >= PASS_RECONNECT_COLOR_MIN_CONFIDENCE
             ):
                 pass_state["local_color_votes"][str(predicted_color)] += 1
-            if self.handoff is not None and self.external_expected:
+            if (
+                self.handoff is not None
+                and self.external_expected
+                and not self._publishes_downstream()
+            ):
                 stable_local_color = self._stable_local_color(pass_state)
                 if stable_local_color:
                     self.handoff.publish_downstream_entry(
@@ -2164,8 +2198,39 @@ def main() -> None:
             args.handoff_role = str(saved_binding.get("handoff_role", "off"))
         if not args.peer_camera_id.strip():
             args.peer_camera_id = str(saved_binding.get("peer_camera_id", ""))
+        if not args.upstream_camera_id.strip():
+            args.upstream_camera_id = str(
+                saved_binding.get("upstream_camera_id", "")
+            )
+        if not args.downstream_camera_id.strip():
+            args.downstream_camera_id = str(
+                saved_binding.get("downstream_camera_id", "")
+            )
     if args.handoff_role is None:
         args.handoff_role = "off"
+
+    if args.no_handoff:
+        args.upstream_camera_id = ""
+        args.downstream_camera_id = ""
+        args.handoff_role = "off"
+    topology_camera_id = args.mqtt_camera_id.strip() or logical_camera_id
+    if args.backend_url.strip() and not args.no_handoff:
+        if not topology_camera_id:
+            raise RuntimeError(
+                "--backend-url requires --camera-id or --mqtt-camera-id"
+            )
+        neighbors = fetch_camera_neighbors(
+            args.backend_url.strip(), topology_camera_id,
+            args.backend_service_token.strip(),
+        )
+        args.upstream_camera_id = neighbors.upstream_camera_id
+        args.downstream_camera_id = neighbors.downstream_camera_id
+        args.handoff_role = "both"
+        print(
+            f"Loaded map v{neighbors.map_version} topology: "
+            f"{neighbors.upstream_camera_id} > {topology_camera_id} > "
+            f"{neighbors.downstream_camera_id}"
+        )
 
     api_key = str(const.INFERENCE_API_KEY).strip()
     if not api_key:
@@ -2202,27 +2267,46 @@ def main() -> None:
     camera_id = logical_camera_id
     mqtt_camera_id = args.mqtt_camera_id.strip() or camera_id
     peer_camera_id = args.peer_camera_id.strip()
-    if args.headless and role != "off":
+    upstream_camera_id = args.upstream_camera_id.strip()
+    downstream_camera_id = args.downstream_camera_id.strip()
+    if not upstream_camera_id and role == "downstream":
+        upstream_camera_id = peer_camera_id
+    if not downstream_camera_id and role == "upstream":
+        downstream_camera_id = peer_camera_id
+    receives_upstream = bool(upstream_camera_id)
+    publishes_downstream = bool(downstream_camera_id)
+    handoff_enabled = receives_upstream or publishes_downstream
+    if receives_upstream and publishes_downstream:
+        role = "both"
+    elif receives_upstream:
+        role = "downstream"
+    elif publishes_downstream:
+        role = "upstream"
+    else:
+        role = "off"
+    if args.headless and handoff_enabled:
         args.continuous_handoff = True
-    if role != "off" and (not mqtt_camera_id or not peer_camera_id):
+    if handoff_enabled and not mqtt_camera_id:
         raise RuntimeError(
-            "a camera/MQTT ID and --peer-camera-id are required when handoff is enabled"
+            "a camera/MQTT ID is required when handoff is enabled"
         )
-    if args.continuous_handoff and role == "off":
+    if args.continuous_handoff and not handoff_enabled:
         raise RuntimeError(
-            "--continuous-handoff requires --handoff-role upstream or downstream"
+            "--continuous-handoff requires an upstream or downstream camera ID"
         )
     recorder = SelfCheckRecorder(
-        external_expected=(role == "downstream"),
+        external_expected=receives_upstream,
         session_suffix=camera_id or mqtt_camera_id,
         continuous_mode=bool(args.continuous_handoff),
     )
     handoff = None
-    if role != "off":
+    if handoff_enabled:
         handoff = HandoffMQTT(
             role=role,
             camera_id=mqtt_camera_id,
             peer_camera_id=peer_camera_id,
+            upstream_camera_id=upstream_camera_id,
+            downstream_camera_id=downstream_camera_id,
             output_directory=recorder.directory,
             host=args.mqtt_host,
             port=args.mqtt_port,

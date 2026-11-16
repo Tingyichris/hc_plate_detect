@@ -57,6 +57,11 @@ MQTT_CAMERA_ID = "cam-2"
 MQTT_DISAPPEAR_CONFIRM_SECONDS = 2.3
 MQTT_EXIT_APPROACH_RATIO = 0.35
 
+# Optional backend topology source. When configured, the active map is the
+# authority for this camera's immediate upstream/downstream neighbours.
+TOPOLOGY_BACKEND_URL = os.environ.get("PLATE_BACKEND_URL", "")
+TOPOLOGY_SERVICE_TOKEN = os.environ.get("PLATE_BACKEND_SERVICE_TOKEN", "")
+
 # Accuracy test metadata
 TEST_MEAL = "unspecified"
 TEST_SPACING = "unspecified"

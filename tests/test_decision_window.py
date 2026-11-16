@@ -75,6 +75,8 @@ class DecisionWindowTest(unittest.TestCase):
                 self.finalized.append(int(state["pass_id"]))
 
             def publish_detected_plate(self, state, color, confidence, observations):
+                if state.get("handoff_detected"):
+                    return True
                 state["handoff_detected"] = True
                 state["handoff_sequence"] = len(self.detected) + 1
                 self.detected.append((int(state["pass_id"]), color, observations))
@@ -105,7 +107,9 @@ class DecisionWindowTest(unittest.TestCase):
                     "tracker_id": 1, "distance_cm": distance,
                     "confidence": 0.9, "stable_color": "orange",
                 }], np.zeros((2, 2, 3), np.uint8))
-            self.assertEqual(handoff.detected, [(1, "orange", 3)])
+            # A high-confidence stable colour publishes one reversible entry
+            # immediately; later observations confirm the same lifecycle ID.
+            self.assertEqual(handoff.detected, [(1, "orange", 1)])
             self.assertEqual(handoff.finalized, [1])
             self.assertEqual(recorder.pass_states[1]["expected_color"], "")
             recorder.save()

@@ -18,9 +18,12 @@ def bind_main() -> None:
     parser.add_argument("--camera-id", required=True, help="stable logical ID")
     parser.add_argument("--mqtt-camera-id", default="", help="MQTT ID; defaults to camera-id")
     parser.add_argument(
-        "--handoff-role", choices=("off", "upstream", "downstream"), default="off"
+        "--handoff-role", choices=("off", "upstream", "downstream", "both"),
+        default="off", help="legacy compatibility; neighbor IDs are preferred"
     )
     parser.add_argument("--peer-camera-id", default="")
+    parser.add_argument("--upstream-camera-id", default="")
+    parser.add_argument("--downstream-camera-id", default="")
     args = parser.parse_args()
     binding = save_binding(
         camera_index=args.camera,
@@ -28,6 +31,8 @@ def bind_main() -> None:
         mqtt_camera_id=args.mqtt_camera_id,
         handoff_role=args.handoff_role,
         peer_camera_id=args.peer_camera_id,
+        upstream_camera_id=args.upstream_camera_id,
+        downstream_camera_id=args.downstream_camera_id,
     )
     print("Camera binding saved:")
     for key, value in binding.items():
@@ -51,6 +56,7 @@ def list_main() -> None:
             status = f"unavailable ({error})"
         print(
             f"{camera_id}: {status}; mqtt={binding.get('mqtt_camera_id', camera_id)}; "
-            f"role={binding.get('handoff_role', 'off')}; "
+            f"upstream={binding.get('upstream_camera_id', '') or '-'}; "
+            f"downstream={binding.get('downstream_camera_id', '') or '-'}; "
             f"device={binding.get('device_name', '')}"
         )

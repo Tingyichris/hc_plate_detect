@@ -51,6 +51,20 @@ class CameraRegistryTest(unittest.TestCase):
                     "cam-2", path=path, devices=[camera(0, "port-a")]
                 )
 
+    def test_binding_stores_both_neighbor_directions(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "camera_bindings.json"
+            binding = save_binding(
+                1, "cam-2",
+                upstream_camera_id="cam-1",
+                downstream_camera_id="cam-3",
+                path=path,
+                devices=[camera(1, "port-b")],
+            )
+            self.assertEqual(binding["handoff_role"], "both")
+            self.assertEqual(binding["upstream_camera_id"], "cam-1")
+            self.assertEqual(binding["downstream_camera_id"], "cam-3")
+
     def test_camera_without_device_path_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             path = Path(temporary_directory) / "camera_bindings.json"

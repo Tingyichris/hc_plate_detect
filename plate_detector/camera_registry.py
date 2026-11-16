@@ -39,6 +39,8 @@ def save_binding(
     mqtt_camera_id: str = "",
     handoff_role: str = "off",
     peer_camera_id: str = "",
+    upstream_camera_id: str = "",
+    downstream_camera_id: str = "",
     path: Path = DEFAULT_BINDINGS_FILE,
     devices: Iterable | None = None,
 ) -> dict:
@@ -57,8 +59,19 @@ def save_binding(
     logical_id = str(camera_id).strip()
     if not logical_id:
         raise ValueError("camera_id cannot be empty")
-    if handoff_role not in {"off", "upstream", "downstream"}:
+    if handoff_role not in {"off", "upstream", "downstream", "both"}:
         raise ValueError(f"Invalid handoff role: {handoff_role}")
+    upstream_id = str(upstream_camera_id).strip()
+    downstream_id = str(downstream_camera_id).strip()
+    legacy_peer = str(peer_camera_id).strip()
+    if not upstream_id and handoff_role == "downstream":
+        upstream_id = legacy_peer
+    if not downstream_id and handoff_role == "upstream":
+        downstream_id = legacy_peer
+    if upstream_id or downstream_id:
+        handoff_role = "both" if upstream_id and downstream_id else (
+            "downstream" if upstream_id else "upstream"
+        )
     binding = {
         "camera_id": logical_id,
         "mqtt_camera_id": str(mqtt_camera_id).strip() or logical_id,
@@ -67,7 +80,9 @@ def save_binding(
         "vid": getattr(device, "vid", None),
         "pid": getattr(device, "pid", None),
         "handoff_role": handoff_role,
-        "peer_camera_id": str(peer_camera_id).strip(),
+        "peer_camera_id": legacy_peer,
+        "upstream_camera_id": upstream_id,
+        "downstream_camera_id": downstream_id,
     }
     data = load_bindings(path)
     normalized = _normalized_path(device_path)
