@@ -8,8 +8,8 @@ import socket
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
-from uuid import uuid4
 
 from . import constants as const
 
@@ -21,6 +21,19 @@ PLATE_COLOR_CODES = {
     "light_green": "#88d66c", "white": "#f2f2f2", "gray": "#808080",
     "black": "#2f333d", "unknown": "#8892a6",
 }
+
+
+def camera_topics(pi_id: str, camera_id: str) -> tuple[str, str]:
+    pi_id = str(pi_id).strip()
+    camera_id = str(camera_id).strip()
+    if not pi_id or any(ch in pi_id for ch in "/+#"):
+        raise ValueError("device_config.json pi_id must be non-empty and MQTT-topic safe")
+    if not camera_id or any(ch in camera_id for ch in "/+#"):
+        raise ValueError("camera_id must be non-empty and MQTT-topic safe")
+    return (
+        f"sushi/{pi_id}/events/{camera_id}",
+        f"sushi/{pi_id}/status/{camera_id}",
+    )
 
 @dataclass
 class PlateLifecycle:
@@ -44,11 +57,14 @@ class PlateMqttPublisher:
                 "MQTT publishing needs paho-mqtt. Run: pip install -r requirements.txt"
             ) from exc
 
-        self.topic = f"sushi/events/{const.MQTT_CAMERA_ID}"
-        self.status_topic = f"sushi/status/{const.MQTT_CAMERA_ID}"
+        pi_id = str(const.PI_ID).strip()
+        camera_id = str(const.MQTT_CAMERA_ID).strip()
+        self.topic, self.status_topic = camera_topics(pi_id, camera_id)
+        self.aoi_topic = f"sushi/{pi_id}/config/{camera_id}/aoi"
+        self._aoi_updated = False
         self.plates: dict[int, PlateLifecycle] = {}
         self.last_heartbeat = 0.0
-        self.client_id = f"{const.REPORT_MQTT_CLIENT_ID}_{uuid4().hex[:12]}"
+        self.client_id = f"{pi_id}-{camera_id}"
         self._connected = False
         self._closed = False
         self._on_connected = on_connected
@@ -72,6 +88,7 @@ class PlateMqttPublisher:
         self.client.on_connect = self._handle_connect
         self.client.on_disconnect = self._handle_disconnect
         self.client.on_publish = self._handle_publish
+        self.client.on_message = self._handle_message
         self.client.on_log = self._handle_log
         self.client.reconnect_delay_set(min_delay=1, max_delay=60)
         self.client.loop_start()
@@ -90,6 +107,7 @@ class PlateMqttPublisher:
             return
         LOGGER.info("MQTT connected client_id=%s", self.client_id)
         self._publish_status("online")
+        self.client.subscribe(self.aoi_topic, qos=const.REPORT_MQTT_QOS)
         self._flush_pending_payloads()
         if self._on_connected:
             self._on_connected()
@@ -110,6 +128,30 @@ class PlateMqttPublisher:
     @staticmethod
     def _handle_log(_client, _userdata, level, message) -> None:
         LOGGER.debug("MQTT paho log level=%s message=%s", level, message)
+
+    def _handle_message(self, _client, _userdata, message) -> None:
+        if str(message.topic) != self.aoi_topic:
+            return
+        try:
+            points = json.loads(message.payload).get("points")
+            if (not isinstance(points, list) or len(points) != 4
+                    or any(not isinstance(p, list) or len(p) != 2 for p in points)
+                    or any(not 0 <= float(v) <= 1 for p in points for v in p)):
+                raise ValueError("invalid normalized four-point AOI")
+            destination = Path(const.project_path(const.AOI_FILE))
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            temporary = destination.with_suffix(destination.suffix + ".tmp")
+            temporary.write_text(json.dumps(points, indent=2), encoding="utf-8")
+            temporary.replace(destination)
+            self._aoi_updated = True
+            LOGGER.info("AOI updated from %s", self.aoi_topic)
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            LOGGER.error("Rejected AOI update: %s", exc)
+
+    def consume_aoi_updated(self) -> bool:
+        updated = self._aoi_updated
+        self._aoi_updated = False
+        return updated
 
     def _start_connect_retry_thread(self) -> None:
         if self._connect_retry_thread and self._connect_retry_thread.is_alive():

@@ -6,7 +6,7 @@ import argparse
 
 from plate_detector.camera_registry import (
     enumerate_devices,
-    load_bindings,
+    load_device_config,
     resolve_camera_index,
     save_binding,
 )
@@ -42,12 +42,13 @@ def bind_main() -> None:
 def list_main() -> None:
     parser = argparse.ArgumentParser(description="List saved and currently resolved cameras")
     parser.parse_args()
-    data = load_bindings()
-    if not data["bindings"]:
+    data = load_device_config()
+    print(f"Raspberry Pi ID: {data['pi_id'] or '(not configured)'}")
+    if not data["cameras"]:
         print("No camera bindings. Use: python main.py camera-bind --camera N --camera-id ID")
         return
     devices = enumerate_devices()
-    for binding in data["bindings"]:
+    for binding in data["cameras"]:
         camera_id = str(binding["camera_id"])
         try:
             index, _resolved = resolve_camera_index(camera_id, devices=devices)

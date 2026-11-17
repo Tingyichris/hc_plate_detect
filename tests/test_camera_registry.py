@@ -9,7 +9,9 @@ from types import SimpleNamespace
 
 from plate_detector.camera_registry import (
     binding_for,
+    load_device_config,
     resolve_camera_index,
+    save_device_config,
     save_binding,
 )
 
@@ -19,6 +21,23 @@ def camera(index: int, path: str, name: str = "USB Camera"):
 
 
 class CameraRegistryTest(unittest.TestCase):
+    def test_device_config_keeps_pi_mqtt_and_usb_bindings_together(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "device_config.json"
+            save_device_config(
+                {
+                    "pi_id": "pi-07",
+                    "mqtt": {"host": "broker.local", "port": 1884},
+                    "cameras": [],
+                },
+                path,
+            )
+            save_binding(0, "cam-1", path=path, devices=[camera(0, "port-a")])
+            config = load_device_config(path)
+            self.assertEqual(config["pi_id"], "pi-07")
+            self.assertEqual(config["mqtt"]["host"], "broker.local")
+            self.assertEqual(config["cameras"][0]["camera_id"], "cam-1")
+
     def test_binding_follows_usb_path_when_index_changes(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             path = Path(temporary_directory) / "camera_bindings.json"

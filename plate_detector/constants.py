@@ -46,14 +46,21 @@ RECORDING_ROOT = "outputs/cam-2/bbox_accuracy"
 
 # MQTT
 MQTT_ENABLED = True
+# Runtime device identity and connection settings are loaded from
+# detector_config/device_config.json by launcher.py. They intentionally do not
+# come from environment variables.
+PI_ID = ""
 REPORT_MQTT_BROKER_HOST = "127.0.0.1"
 REPORT_MQTT_BROKER_PORT = 1883
-REPORT_MQTT_USERNAME = os.environ.get("PLATE_MQTT_USERNAME", "")
-REPORT_MQTT_PASSWORD = os.environ.get("PLATE_MQTT_PASSWORD", "")
+REPORT_MQTT_USERNAME = ""
+REPORT_MQTT_PASSWORD = ""
 REPORT_MQTT_CLIENT_ID = "plate-detector"
 REPORT_MQTT_QOS = 1
 MQTT_KEEPALIVE = 30
 MQTT_CAMERA_ID = "cam-2"
+BACKEND_URL = ""
+BACKEND_SERVICE_TOKEN = ""
+SNAPSHOT_INTERVAL_SECONDS = 5.0
 MQTT_DISAPPEAR_CONFIRM_SECONDS = 2.3
 MQTT_EXIT_APPROACH_RATIO = 0.35
 

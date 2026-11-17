@@ -1,8 +1,12 @@
 import json
 import os
 import sys
+import threading
 import time
+import urllib.parse
+import urllib.request
 from collections import Counter, defaultdict, deque
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -202,6 +206,7 @@ def save_aoi_polygon(polygon, frame_shape):
         for point in polygon
     ]
 
+    Path(AOI_FILE).parent.mkdir(parents=True, exist_ok=True)
     with open(AOI_FILE, "w", encoding="utf-8") as file:
         json.dump(normalized, file, indent=2)
 
@@ -1826,6 +1831,24 @@ def draw_tracked_instances(
 # Main
 # =========================================================
 
+def upload_camera_snapshot(frame):
+    ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 82])
+    if not ok:
+        return
+    source_id = f"{const.PI_ID}/{const.MQTT_CAMERA_ID}"
+    url = (f"{const.BACKEND_URL}/api/ingest/camera-snapshot?source_id="
+           f"{urllib.parse.quote(source_id, safe='')}")
+    request = urllib.request.Request(
+        url, data=encoded.tobytes(), method="POST",
+        headers={"Content-Type": "image/jpeg",
+                 "Authorization": f"Bearer {const.BACKEND_SERVICE_TOKEN}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5):
+            pass
+    except OSError as exc:
+        print(f"Snapshot upload failed: {exc}")
+
 def main():
     api_key = str(const.INFERENCE_API_KEY).strip()
 
@@ -1894,11 +1917,16 @@ def main():
         )
 
     use_aoi = USE_AOI_DEFAULT
-    aoi_polygon = (
-        load_or_select_aoi_polygon(frame)
-        if use_aoi
-        else full_frame_polygon(frame)
-    )
+    if use_aoi and const.BACKEND_URL:
+        # A new camera must be able to start and upload a preview before an AOI
+        # has been drawn in the web UI. Use the full frame until retained MQTT
+        # configuration arrives.
+        aoi_polygon = load_aoi_polygon(frame.shape)
+        if aoi_polygon is None:
+            use_aoi = False
+            aoi_polygon = full_frame_polygon(frame)
+    else:
+        aoi_polygon = load_or_select_aoi_polygon(frame) if use_aoi else full_frame_polygon(frame)
     warp_enabled = DEFAULT_WARP_ENABLED
 
     frame_index = 0
@@ -1907,6 +1935,8 @@ def main():
     last_error = ""
     latest_model_input = None
     last_debug_print = 0.0
+    last_snapshot_upload = float("-inf")
+    snapshot_thread = None
     accuracy_recorder = (
         BBoxAccuracyRecorder(root=str(const.project_path(const.RECORDING_ROOT)))
         if BBoxAccuracyRecorder is not None
@@ -1937,6 +1967,22 @@ def main():
             break
 
         frame_index += 1
+
+        if mqtt_publisher is not None and mqtt_publisher.consume_aoi_updated():
+            updated_aoi = load_aoi_polygon(frame.shape)
+            if updated_aoi is not None:
+                aoi_polygon = updated_aoi
+                use_aoi = True
+
+        snapshot_now = time.monotonic()
+        if (const.BACKEND_URL and const.SNAPSHOT_INTERVAL_SECONDS > 0
+                and snapshot_now - last_snapshot_upload >= const.SNAPSHOT_INTERVAL_SECONDS
+                and (snapshot_thread is None or not snapshot_thread.is_alive())):
+            snapshot_thread = threading.Thread(
+                target=upload_camera_snapshot, args=(frame.copy(),), daemon=True
+            )
+            snapshot_thread.start()
+            last_snapshot_upload = snapshot_now
 
         if use_aoi:
             (
