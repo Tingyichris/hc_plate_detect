@@ -2,7 +2,7 @@
 
 本專案用於輸送帶餐盤的影像偵測、顏色分類、距離穩定度檢查、跨鏡頭交接、MQTT 事件發布及量化評估。
 
-所有操作統一從專案根目錄的 `main.py` 啟動。USB 攝影機可綁定固定邏輯 ID，因此 Windows 重新開機後不必依賴可能改變的 OpenCV camera index。
+裝置辨識從專案根目錄的 `main.py` 啟動；驗證與精準度改善工具使用 `python -m validation`。USB 攝影機可綁定固定邏輯 ID，因此 Windows 重新開機後不必依賴可能改變的 OpenCV camera index。
 
 ## 文件索引
 
@@ -42,8 +42,8 @@ python main.py --list-cameras
 自己的固定 Camera ID：
 
 ```powershell
-python main.py --camera-id cam-2 --continuous-handoff
-python main.py --camera-id cam-3 --continuous-handoff
+python -m validation self-check --camera-id cam-2 --continuous-handoff
+python -m validation self-check --camera-id cam-3 --continuous-handoff
 ```
 
 正式偵測：
