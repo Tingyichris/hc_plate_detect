@@ -1,18 +1,4 @@
 {
-  "schema_version": 2,
-  "pi_id": "pi-01",
-  "mqtt": {
-    "host": "127.0.0.1",
-    "port": 1883,
-    "username": "",
-    "password": "",
-    "qos": 1,
-    "keepalive": 30
-  },
-  "backend": {
-    "url": "http://127.0.0.1:8000",
-    "service_token": "dev-service-token",
-    "snapshot_interval_seconds": 5
-  },
+  "schema_version": 4,
   "cameras": []
 }

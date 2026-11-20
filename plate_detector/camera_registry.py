@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 import cv2
 from cv2_enumerate_cameras import enumerate_cameras
-
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_FILE = PROJECT_ROOT / "detector_config" / "device_config.json"
@@ -21,28 +21,102 @@ DEFAULT_BINDINGS_FILE = DEFAULT_CONFIG_FILE
 
 def _default_config() -> dict:
     return {
-        "schema_version": 2,
-        "pi_id": "",
-        "mqtt": {
-            "host": "127.0.0.1",
-            "port": 1883,
-            "username": "",
-            "password": "",
-            "qos": 1,
-            "keepalive": 30,
-        },
-        "backend": {
-            "url": "http://127.0.0.1:8000",
-            "service_token": "dev-service-token",
-            "snapshot_interval_seconds": 5,
-        },
+        "schema_version": 4,
         "cameras": [],
     }
 
 
 def enumerate_devices() -> list:
-    backend = cv2.CAP_DSHOW if sys.platform.startswith("win") else cv2.CAP_ANY
+    if sys.platform.startswith("win"):
+        backend = cv2.CAP_DSHOW
+    elif sys.platform.startswith("linux"):
+        backend = cv2.CAP_V4L2
+    elif sys.platform == "darwin":
+        backend = cv2.CAP_AVFOUNDATION
+    else:
+        backend = cv2.CAP_ANY
     return list(enumerate_cameras(backend))
+
+
+def _device_port_path(device) -> str:
+    """Return a stable physical-port identity when Linux udev exposes one."""
+    device_path = str(getattr(device, "path", "") or "").strip()
+    if not device_path or not sys.platform.startswith("linux"):
+        return device_path
+    target = Path(device_path).resolve()
+    by_path = Path("/dev/v4l/by-path")
+    if by_path.is_dir():
+        for link in sorted(by_path.iterdir(), key=lambda item: item.name):
+            try:
+                if link.resolve() == target:
+                    return re.sub(r"-video-index\d+$", "", str(link))
+            except OSError:
+                continue
+    return device_path
+
+
+def auto_bind_devices(path: Path = DEFAULT_CONFIG_FILE, devices: Iterable | None = None) -> list[dict]:
+    """Bind every newly discovered physical USB port to the next local cam-N ID."""
+    available = list(devices) if devices is not None else enumerate_devices()
+    grouped: dict[str, object] = {}
+    for device in available:
+        port_path = _device_port_path(device)
+        if port_path:
+            grouped.setdefault(_normalized_path(port_path), device)
+
+    data = load_device_config(path)
+    bindings = list(data["cameras"])
+    changed = False
+
+    # Migrate older Linux bindings that stored /dev/videoN to the stable udev
+    # by-path identity while the old device node is still available.
+    for binding in bindings:
+        saved = _normalized_path(binding.get("device_path", ""))
+        for device in available:
+            raw = _normalized_path(getattr(device, "path", ""))
+            if saved and saved == raw:
+                stable = _device_port_path(device)
+                if stable and stable != binding.get("device_path"):
+                    binding["device_path"] = stable
+                    changed = True
+                break
+
+    bound_paths = {
+        _normalized_path(binding.get("device_path", "")) for binding in bindings
+    }
+    used_numbers = [
+        int(match.group(1))
+        for binding in bindings
+        if (match := re.fullmatch(r"cam-(\d+)", str(binding.get("camera_id", ""))))
+    ]
+    next_number = max(used_numbers, default=0) + 1
+
+    for normalized_port, device in sorted(grouped.items()):
+        port_path = _device_port_path(device)
+        if normalized_port in bound_paths:
+            continue
+        camera_id = f"cam-{next_number}"
+        next_number += 1
+        bindings.append({
+            "camera_id": camera_id,
+            "mqtt_camera_id": camera_id,
+            "device_path": port_path,
+            "device_name": str(getattr(device, "name", "") or ""),
+            "vid": getattr(device, "vid", None),
+            "pid": getattr(device, "pid", None),
+            "handoff_role": "off",
+            "peer_camera_id": "",
+            "upstream_camera_id": "",
+            "downstream_camera_id": "",
+        })
+        bound_paths.add(normalized_port)
+        changed = True
+
+    if changed:
+        bindings.sort(key=lambda item: str(item.get("camera_id", "")))
+        data["cameras"] = bindings
+        save_device_config(data, path)
+    return bindings
 
 
 def _normalized_path(value: str) -> str:
@@ -61,25 +135,17 @@ def load_device_config(path: Path = DEFAULT_CONFIG_FILE) -> dict:
         migrated = _default_config()
         migrated["cameras"] = data["bindings"]
         return migrated
-    if data.get("schema_version") != 2:
+    if data.get("schema_version") not in {2, 3, 4}:
         raise ValueError(f"Unsupported device config schema: {path}")
-    if not isinstance(data.get("pi_id"), str):
-        raise ValueError(f"device config pi_id must be text: {path}")
-    if not isinstance(data.get("mqtt"), dict) or not isinstance(data.get("cameras"), list):
+    if not isinstance(data.get("cameras"), list):
         raise ValueError(f"Invalid device config: {path}")
     merged = _default_config()
-    merged["pi_id"] = data["pi_id"].strip()
-    merged["mqtt"].update(data["mqtt"])
-    merged["backend"].update(data.get("backend", {}))
     merged["cameras"] = data["cameras"]
     return merged
 
 
 def save_device_config(data: dict, path: Path = DEFAULT_CONFIG_FILE) -> None:
     output = _default_config()
-    output["pi_id"] = str(data.get("pi_id", "")).strip()
-    output["mqtt"].update(data.get("mqtt", {}))
-    output["backend"].update(data.get("backend", {}))
     output["cameras"] = list(data.get("cameras", []))
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -117,7 +183,7 @@ def save_binding(
     )
     if device is None:
         raise LookupError(f"Camera index {camera_index} was not enumerated")
-    device_path = str(getattr(device, "path", "") or "").strip()
+    device_path = _device_port_path(device)
     if not device_path:
         raise ValueError(
             f"Camera index {camera_index} has no stable USB path and cannot be bound"
@@ -176,23 +242,50 @@ def binding_for(camera_id: str, path: Path = DEFAULT_CONFIG_FILE) -> dict | None
     )
 
 
+def binding_for_index(
+    camera_index: int,
+    path: Path = DEFAULT_CONFIG_FILE,
+    devices: Iterable | None = None,
+) -> dict | None:
+    available = list(devices) if devices is not None else enumerate_devices()
+    auto_bind_devices(path=path, devices=available)
+    device = next(
+        (item for item in available if int(item.index) == int(camera_index)),
+        None,
+    )
+    if device is None:
+        return None
+    expected_path = _normalized_path(_device_port_path(device))
+    return next(
+        (
+            dict(item)
+            for item in load_device_config(path)["cameras"]
+            if _normalized_path(item.get("device_path", "")) == expected_path
+        ),
+        None,
+    )
+
+
 def resolve_camera_index(
     camera_id: str,
     path: Path = DEFAULT_CONFIG_FILE,
     devices: Iterable | None = None,
 ) -> tuple[int, dict]:
+    available = list(devices) if devices is not None else enumerate_devices()
     binding = binding_for(camera_id, path)
+    if binding is None:
+        auto_bind_devices(path=path, devices=available)
+        binding = binding_for(camera_id, path)
     if binding is None:
         raise LookupError(
             f"No USB binding exists for {camera_id!r}. Run camera-bind first."
         )
     expected_path = _normalized_path(binding.get("device_path", ""))
-    available = list(devices) if devices is not None else enumerate_devices()
     device = next(
         (
             item
             for item in available
-            if _normalized_path(getattr(item, "path", "")) == expected_path
+            if _normalized_path(_device_port_path(item)) == expected_path
         ),
         None,
     )

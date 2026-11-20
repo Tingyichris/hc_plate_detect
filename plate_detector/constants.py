@@ -1,12 +1,8 @@
-"""Application settings.
+"""Application settings for the deployment environment."""
 
-Edit this file for the deployment environment. Keep real API keys and MQTT
-passwords out of commits made to a public repository.
-"""
-
-import os
 from pathlib import Path
 
+from .device_identity import automatic_pi_id
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -24,8 +20,9 @@ CAMERA_HEIGHT = 720
 CAMERA_FPS = 30
 
 # Inference
-INFERENCE_URL = "http://127.0.0.1:9140"
-INFERENCE_API_KEY = os.environ.get("PLATE_INFERENCE_API_KEY", "")
+INFERENCE_URL = "http://192.168.100.69:9001"
+# Deployment credential. Keep this file private when a real key is assigned.
+INFERENCE_API_KEY = "BVx5V2cFNjfZVkscdtcb"
 INFERENCE_MODEL_ID = "-v4qph/-j7pjz-4-yolo26n-seg-t1"
 INFERENCE_TARGET_CLASS = ""
 
@@ -46,28 +43,26 @@ RECORDING_ROOT = "outputs/cam-2/bbox_accuracy"
 
 # MQTT
 MQTT_ENABLED = True
-# Runtime device identity and connection settings are loaded from
-# detector_config/device_config.json by launcher.py. They intentionally do not
-# come from environment variables.
-PI_ID = ""
-REPORT_MQTT_BROKER_HOST = "127.0.0.1"
+# Device identity is generated automatically; connection settings have one source.
+PI_ID = automatic_pi_id()
+REPORT_MQTT_BROKER_HOST = "192.168.100.69"
 REPORT_MQTT_BROKER_PORT = 1883
-REPORT_MQTT_USERNAME = ""
-REPORT_MQTT_PASSWORD = ""
+REPORT_MQTT_USERNAME = "HC-A2"
+REPORT_MQTT_PASSWORD = "Hc80636855"
 REPORT_MQTT_CLIENT_ID = "plate-detector"
 REPORT_MQTT_QOS = 1
 MQTT_KEEPALIVE = 30
-MQTT_CAMERA_ID = "cam-2"
-BACKEND_URL = ""
-BACKEND_SERVICE_TOKEN = ""
+MQTT_CAMERA_ID = "cam-1"
+BACKEND_URL = "https://192.168.100.69"
+BACKEND_SERVICE_TOKEN = "dev-service-token"
 SNAPSHOT_INTERVAL_SECONDS = 5.0
 MQTT_DISAPPEAR_CONFIRM_SECONDS = 2.3
 MQTT_EXIT_APPROACH_RATIO = 0.35
 
 # Optional backend topology source. When configured, the active map is the
 # authority for this camera's immediate upstream/downstream neighbours.
-TOPOLOGY_BACKEND_URL = os.environ.get("PLATE_BACKEND_URL", "")
-TOPOLOGY_SERVICE_TOKEN = os.environ.get("PLATE_BACKEND_SERVICE_TOKEN", "")
+TOPOLOGY_BACKEND_URL = BACKEND_URL
+TOPOLOGY_SERVICE_TOKEN = BACKEND_SERVICE_TOKEN
 
 # Accuracy test metadata
 TEST_MEAL = "unspecified"

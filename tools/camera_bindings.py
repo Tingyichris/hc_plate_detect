@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 
 from plate_detector.camera_registry import (
+    auto_bind_devices,
     enumerate_devices,
     load_device_config,
     resolve_camera_index,
     save_binding,
 )
+from plate_detector.constants import PI_ID
 
 
 def bind_main() -> None:
@@ -42,12 +44,17 @@ def bind_main() -> None:
 def list_main() -> None:
     parser = argparse.ArgumentParser(description="List saved and currently resolved cameras")
     parser.parse_args()
-    data = load_device_config()
-    print(f"Raspberry Pi ID: {data['pi_id'] or '(not configured)'}")
-    if not data["cameras"]:
-        print("No camera bindings. Use: python main.py camera-bind --camera N --camera-id ID")
-        return
     devices = enumerate_devices()
+    before = {item["camera_id"] for item in load_device_config()["cameras"]}
+    auto_bind_devices(devices=devices)
+    data = load_device_config()
+    created = [item["camera_id"] for item in data["cameras"] if item["camera_id"] not in before]
+    if created:
+        print(f"Automatically bound: {', '.join(created)}")
+    print(f"Raspberry Pi ID: {PI_ID}")
+    if not data["cameras"]:
+        print("No USB cameras were detected, so no automatic bindings were created.")
+        return
     for binding in data["cameras"]:
         camera_id = str(binding["camera_id"])
         try:

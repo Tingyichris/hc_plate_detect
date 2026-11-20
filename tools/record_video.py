@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import cv2
@@ -17,9 +18,11 @@ def record(
     height: int = 720,
     fps: float = 30.0,
 ) -> None:
-    capture = cv2.VideoCapture(camera, cv2.CAP_DSHOW)
+    backend = cv2.CAP_DSHOW if sys.platform.startswith("win") else cv2.CAP_ANY
+    capture = cv2.VideoCapture(camera, backend)
     if not capture.isOpened():
         raise RuntimeError(f"Could not open camera {camera}")
+    capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     if width:
         capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
     if height:

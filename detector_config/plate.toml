@@ -8,7 +8,7 @@ height = 720
 fps = 30
 
 [inference]
-url = "http://127.0.0.1:9001"
+url = "http://192.168.100.69:9001"
 api_key = ""
 model_id = "-v4qph/-j7pjz-4-yolo26n-seg-t1"
 target_class = ""
@@ -29,16 +29,6 @@ output_video = ""
 [recording]
 enabled = true
 root = "outputs/bbox_accuracy"
-
-[mqtt]
-enabled = true
-host = "127.0.0.1"
-port = 1883
-username = ""
-password = ""
-store_id = "store-001"
-camera_id = "cam_t01"
-update_interval_seconds = 0.5
 
 [test]
 meal = "unspecified"

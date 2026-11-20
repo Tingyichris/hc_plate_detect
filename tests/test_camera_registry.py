@@ -6,13 +6,20 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
+import cv2
+
+from plate_detector import camera_registry
 from plate_detector.camera_registry import (
+    auto_bind_devices,
     binding_for,
+    binding_for_index,
+    enumerate_devices,
     load_device_config,
     resolve_camera_index,
-    save_device_config,
     save_binding,
+    save_device_config,
 )
 
 
@@ -21,22 +28,98 @@ def camera(index: int, path: str, name: str = "USB Camera"):
 
 
 class CameraRegistryTest(unittest.TestCase):
-    def test_device_config_keeps_pi_mqtt_and_usb_bindings_together(self):
+    def test_auto_binding_assigns_cam_ids_by_stable_port_order(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "device_config.json"
+            bindings = auto_bind_devices(
+                path=path,
+                devices=[camera(4, "port-b"), camera(2, "port-a")],
+            )
+            self.assertEqual(
+                [(item["camera_id"], item["device_path"]) for item in bindings],
+                [("cam-1", "port-a"), ("cam-2", "port-b")],
+            )
+
+            index, _binding = resolve_camera_index(
+                "cam-1",
+                path=path,
+                devices=[camera(9, "port-a"), camera(3, "port-b")],
+            )
+            self.assertEqual(index, 9)
+            self.assertEqual(
+                binding_for_index(
+                    3,
+                    path=path,
+                    devices=[camera(9, "port-a"), camera(3, "port-b")],
+                )["camera_id"],
+                "cam-2",
+            )
+
+    def test_auto_binding_preserves_ids_and_appends_new_ports(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "device_config.json"
+            auto_bind_devices(path=path, devices=[camera(0, "port-b")])
+            bindings = auto_bind_devices(
+                path=path,
+                devices=[camera(1, "port-a"), camera(0, "port-b")],
+            )
+            by_path = {item["device_path"]: item["camera_id"] for item in bindings}
+            self.assertEqual(by_path, {"port-b": "cam-1", "port-a": "cam-2"})
+
+    def test_windows_enumeration_uses_directshow(self):
+        with (
+            patch.object(camera_registry.sys, "platform", "win32"),
+            patch.object(camera_registry, "enumerate_cameras", return_value=[]) as mocked,
+        ):
+            self.assertEqual(enumerate_devices(), [])
+        mocked.assert_called_once_with(cv2.CAP_DSHOW)
+
+    def test_linux_enumeration_uses_v4l2(self):
+        with (
+            patch.object(camera_registry.sys, "platform", "linux"),
+            patch.object(camera_registry, "enumerate_cameras", return_value=[]) as mocked,
+        ):
+            self.assertEqual(enumerate_devices(), [])
+        mocked.assert_called_once_with(cv2.CAP_V4L2)
+
+    def test_macos_enumeration_uses_avfoundation(self):
+        with (
+            patch.object(camera_registry.sys, "platform", "darwin"),
+            patch.object(camera_registry, "enumerate_cameras", return_value=[]) as mocked,
+        ):
+            self.assertEqual(enumerate_devices(), [])
+        mocked.assert_called_once_with(cv2.CAP_AVFOUNDATION)
+
+    def test_device_config_contains_only_generated_usb_bindings(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             path = Path(temporary_directory) / "device_config.json"
             save_device_config(
                 {
                     "pi_id": "pi-07",
-                    "mqtt": {"host": "broker.local", "port": 1884},
+                    "backend": {"url": "https://backend.local"},
                     "cameras": [],
                 },
                 path,
             )
             save_binding(0, "cam-1", path=path, devices=[camera(0, "port-a")])
             config = load_device_config(path)
-            self.assertEqual(config["pi_id"], "pi-07")
-            self.assertEqual(config["mqtt"]["host"], "broker.local")
+            self.assertEqual(config["schema_version"], 4)
             self.assertEqual(config["cameras"][0]["camera_id"], "cam-1")
+            self.assertNotIn("mqtt", config)
+            self.assertNotIn("pi_id", config)
+            self.assertNotIn("backend", config)
+
+    def test_schema_two_mqtt_settings_are_ignored(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "device_config.json"
+            path.write_text(
+                '{"schema_version":2,"pi_id":"pi-01",'
+                '"mqtt":{"host":"old-broker"},"cameras":[]}',
+                encoding="utf-8",
+            )
+            config = load_device_config(path)
+            self.assertEqual(config["schema_version"], 4)
+            self.assertNotIn("mqtt", config)
 
     def test_binding_follows_usb_path_when_index_changes(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
