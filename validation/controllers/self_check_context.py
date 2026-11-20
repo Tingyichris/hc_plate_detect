@@ -24,9 +24,10 @@ import cv2
 import numpy as np
 
 from plate_detector import constants as const
+from validation import settings as validation_settings
 from plate_detector.geometry import order_quad_points
 
-# The detector and self-check now live in one project and share this package.
+# Device folder: detector_config and AOI files are read from here.
 PROJECT_ROOT = const.PROJECT_ROOT
 
 
@@ -114,7 +115,7 @@ WINDOW_TITLE = (
     f"(L{REQUIRED_DETECTION_LENGTH_CM:g}, R{TRACK_LENGTH_CM:g}, "
     f"E{ENTRY_BUFFER_CM:g}, X{EXIT_BUFFER_CM:g})"
 )
-OUTPUT_ROOT = PROJECT_ROOT / "outputs"
+OUTPUT_ROOT = validation_settings.OUTPUT_ROOT
 
 
 def parse_args():

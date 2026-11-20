@@ -16,6 +16,7 @@ import cv2
 from plate_detector import constants as const
 from plate_detector.launcher import add_camera_arguments, build_runtime
 from plate_detector.runtime import DetectionObserver
+from validation import settings as vset
 
 from .accuracy_recorder import BBoxAccuracyRecorder
 from .detection_capture import save_detection_capture
@@ -111,15 +112,15 @@ class SnapshotKeyObserver(DetectionObserver):
 def build_observers(args):
     observers = [SnapshotKeyObserver()]
     recorder = None
-    if const.RECORDING_ENABLED and not args.no_recording:
-        recorder = BBoxAccuracyRecorder(root=str(const.project_path(const.RECORDING_ROOT)))
+    if vset.RECORDING_ENABLED and not args.no_recording:
+        recorder = BBoxAccuracyRecorder(root=str(vset.validation_path(vset.RECORDING_ROOT)))
         observers.append(AccuracyRecordingObserver(recorder))
-    if const.DETECTION_CAPTURE_DETECTIONS and not args.no_capture:
+    if vset.DETECTION_CAPTURE_DETECTIONS and not args.no_capture:
         observers.append(DetectionCaptureObserver(
-            str(const.project_path(const.DETECTION_CAPTURE_ROOT)),
-            float(const.DETECTION_CAPTURE_INTERVAL_SECONDS),
+            str(vset.validation_path(vset.DETECTION_CAPTURE_ROOT)),
+            float(vset.DETECTION_CAPTURE_INTERVAL_SECONDS),
         ))
-    output_video = args.output_video or str(const.DETECTION_OUTPUT_VIDEO).strip()
+    output_video = args.output_video or str(vset.DETECTION_OUTPUT_VIDEO).strip()
     if output_video:
         observers.append(OutputVideoObserver(output_video, float(const.CAMERA_FPS)))
     return recorder, observers

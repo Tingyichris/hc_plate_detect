@@ -2,7 +2,7 @@
 
 本專案用於輸送帶餐盤的影像偵測、顏色分類、距離穩定度檢查、跨鏡頭交接、MQTT 事件發布及量化評估。
 
-裝置辨識從專案根目錄的 `main.py` 啟動；驗證與精準度改善工具使用 `python -m validation`。USB 攝影機可綁定固定邏輯 ID，因此 Windows 重新開機後不必依賴可能改變的 OpenCV camera index。
+專案分成兩個資料夾：`device/` 是可執行的裝置辨識程式（`python device/main.py`），`validation/` 是驗證與精準度改善工具（在專案根目錄執行 `python -m validation`）。USB 攝影機可綁定固定邏輯 ID，因此 Windows 重新開機後不必依賴可能改變的 OpenCV camera index。
 
 ## 文件索引
 
@@ -28,14 +28,14 @@
 
 ```powershell
 cd D:\AI\plate_detect
-python -m pip install -r requirements.txt
-python main.py --help
+python -m pip install -r device/requirements.txt
+python device/main.py --help
 ```
 
 第一次使用先列出攝影機：
 
 ```powershell
-python main.py --list-cameras
+python device/main.py --list-cameras
 ```
 
 建立 USB 綁定後，每顆鏡頭都會同時接收上游並通知下游；日常啟動只需指定
@@ -49,12 +49,12 @@ python -m validation self-check --camera-id cam-3 --continuous-handoff
 正式偵測：
 
 ```powershell
-python main.py detect --camera-id cam-2
+python device/main.py detect --camera-id cam-2
 ```
 
 ## 常用輸出
 
-執行結果保存在 `outputs/`，可能包含：
+執行結果保存在 `validation/outputs/`，可能包含：
 
 ```text
 distance_detections.csv

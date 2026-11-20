@@ -32,14 +32,8 @@ AOI_FILE = "detector_config/cam-2-aoi.json"
 AOI_WARP_ENABLED = False
 AOI_WARP_STRENGTH = 0.35
 
-# Detection and recording
+# Detection (recording/capture settings live in validation/settings.py)
 DETECTION_EXCLUDED_COLORS = ["black"]
-DETECTION_CAPTURE_DETECTIONS = True
-DETECTION_CAPTURE_ROOT = "false_positive_captures/cam-2"
-DETECTION_CAPTURE_INTERVAL_SECONDS = 1.0
-DETECTION_OUTPUT_VIDEO = ""
-RECORDING_ENABLED = True
-RECORDING_ROOT = "outputs/cam-2/bbox_accuracy"
 
 # MQTT
 MQTT_ENABLED = True

@@ -11,8 +11,8 @@ from validation.tools import batch_preprocess_images
 
 
 class MvcStructureTest(unittest.TestCase):
-    def test_controllers_keep_repository_root_for_data_paths(self):
-        expected = Path(__file__).resolve().parents[2]
+    def test_controllers_read_config_from_device_folder(self):
+        expected = Path(__file__).resolve().parents[2] / "device"
         self.assertEqual(batch_preprocess_images.PROJECT_ROOT, expected)
         self.assertEqual(self_check_controller.PROJECT_ROOT, expected)
         self.assertEqual(batch_preprocess_images.DEFAULT_ROI_FILE, resolve_aoi_file())
