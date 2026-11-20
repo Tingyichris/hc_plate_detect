@@ -9,6 +9,7 @@ import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 from cv2_enumerate_cameras import enumerate_cameras
@@ -27,7 +28,30 @@ def _default_config() -> dict:
     }
 
 
+# Raspberry Pi SoC video nodes (ISP, codec, CSI receiver) show up in V4L2 enumeration
+# but are not plate cameras; binding them would create bogus cam-N entries.
+NON_CAMERA_NAME_PREFIXES = (
+    "bcm2835-isp",
+    "bcm2835-codec",
+    "pispbe",
+    "rpi-hevc",
+    "rpivid",
+    "rp1-cfe",
+    "unicam",
+)
+
+
+def is_camera_device(device) -> bool:
+    """False for platform video nodes that are never real cameras."""
+    name = str(getattr(device, "name", "") or "").strip().casefold()
+    return not name.startswith(NON_CAMERA_NAME_PREFIXES)
+
+
 def enumerate_devices() -> list:
+    return [device for device in _enumerate_all_devices() if is_camera_device(device)]
+
+
+def _enumerate_all_devices() -> list:
     if sys.platform.startswith("win"):
         backend = cv2.CAP_DSHOW
     elif sys.platform.startswith("linux"):
@@ -58,7 +82,11 @@ def _device_port_path(device) -> str:
 
 def auto_bind_devices(path: Path = DEFAULT_CONFIG_FILE, devices: Iterable | None = None) -> list[dict]:
     """Bind every newly discovered physical USB port to the next local cam-N ID."""
-    available = list(devices) if devices is not None else enumerate_devices()
+    available = [
+        device
+        for device in (list(devices) if devices is not None else enumerate_devices())
+        if is_camera_device(device)
+    ]
     grouped: dict[str, object] = {}
     for device in available:
         port_path = _device_port_path(device)
@@ -66,8 +94,13 @@ def auto_bind_devices(path: Path = DEFAULT_CONFIG_FILE, devices: Iterable | None
             grouped.setdefault(_normalized_path(port_path), device)
 
     data = load_device_config(path)
-    bindings = list(data["cameras"])
-    changed = False
+    # Drop bindings an older version created for Raspberry Pi platform video nodes.
+    bindings = [
+        binding
+        for binding in data["cameras"]
+        if is_camera_device(SimpleNamespace(name=binding.get("device_name", "")))
+    ]
+    changed = len(bindings) != len(data["cameras"])
 
     # Migrate older Linux bindings that stored /dev/videoN to the stable udev
     # by-path identity while the old device node is still available.

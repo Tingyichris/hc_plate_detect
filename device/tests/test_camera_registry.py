@@ -66,6 +66,36 @@ class CameraRegistryTest(unittest.TestCase):
             by_path = {item["device_path"]: item["camera_id"] for item in bindings}
             self.assertEqual(by_path, {"port-b": "cam-1", "port-a": "cam-2"})
 
+    def test_raspberry_pi_isp_nodes_are_never_bound(self):
+        devices = [
+            camera(22, "isp-1", "bcm2835-isp-capture1"),
+            camera(0, "usb-port-1", "openaicam: openaicam"),
+            camera(14, "isp-0", "bcm2835-isp-capture0"),
+        ]
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "device_config.json"
+            bindings = auto_bind_devices(path=path, devices=devices)
+            self.assertEqual(
+                [(item["camera_id"], item["device_path"]) for item in bindings],
+                [("cam-1", "usb-port-1")],
+            )
+        with patch.object(camera_registry, "_enumerate_all_devices", return_value=devices):
+            self.assertEqual([item.index for item in enumerate_devices()], [0])
+
+    def test_existing_isp_bindings_are_pruned_and_real_ids_kept(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "device_config.json"
+            save_device_config({"schema_version": 4, "cameras": [
+                {"camera_id": "cam-1", "device_path": "usb-port-1", "device_name": "USB2.0 HD UVC WebCam"},
+                {"camera_id": "cam-3", "device_path": "isp-1", "device_name": "bcm2835-isp-capture1"},
+                {"camera_id": "cam-4", "device_path": "usb-port-2", "device_name": "openaicam: openaicam"},
+            ]}, path)
+            bindings = auto_bind_devices(path=path, devices=[camera(0, "usb-port-2", "openaicam: openaicam")])
+            self.assertEqual([item["camera_id"] for item in bindings], ["cam-1", "cam-4"])
+            self.assertEqual(
+                [item["camera_id"] for item in load_device_config(path)["cameras"]], ["cam-1", "cam-4"]
+            )
+
     def test_windows_enumeration_uses_directshow(self):
         with (
             patch.object(camera_registry.sys, "platform", "win32"),
