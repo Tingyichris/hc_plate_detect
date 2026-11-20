@@ -49,7 +49,12 @@ class PlateLifecycle:
 class PlateMqttPublisher:
     """Translate recorder-enriched detections into MQTT enter/update/exit events."""
 
-    def __init__(self, on_connected: Callable[[], None] | None = None):
+    def __init__(
+        self,
+        on_connected: Callable[[], None] | None = None,
+        camera_id: str | None = None,
+        aoi_file: str | Path | None = None,
+    ):
         try:
             import paho.mqtt.client as mqtt
         except ImportError as exc:
@@ -58,7 +63,8 @@ class PlateMqttPublisher:
             ) from exc
 
         pi_id = str(const.PI_ID).strip()
-        camera_id = str(const.MQTT_CAMERA_ID).strip()
+        camera_id = str(camera_id or const.MQTT_CAMERA_ID).strip()
+        self.aoi_file = Path(const.project_path(aoi_file or const.AOI_FILE))
         self.topic, self.status_topic = camera_topics(pi_id, camera_id)
         self.aoi_topic = f"sushi/{pi_id}/config/{camera_id}/aoi"
         self._aoi_updated = False
@@ -138,7 +144,7 @@ class PlateMqttPublisher:
                     or any(not isinstance(p, list) or len(p) != 2 for p in points)
                     or any(not 0 <= float(v) <= 1 for p in points for v in p)):
                 raise ValueError("invalid normalized four-point AOI")
-            destination = Path(const.project_path(const.AOI_FILE))
+            destination = self.aoi_file
             destination.parent.mkdir(parents=True, exist_ok=True)
             temporary = destination.with_suffix(destination.suffix + ".tmp")
             temporary.write_text(json.dumps(points, indent=2), encoding="utf-8")

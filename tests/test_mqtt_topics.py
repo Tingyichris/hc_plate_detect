@@ -4,7 +4,6 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from plate_detector import constants as const
 from plate_detector.mqtt import PlateMqttPublisher, camera_topics
 
 
@@ -21,21 +20,17 @@ class MqttTopicTest(unittest.TestCase):
 
     def test_aoi_message_is_saved_for_the_current_camera(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
-            original = const.AOI_FILE
-            const.AOI_FILE = str(Path(temporary_directory) / "cam-1.json")
-            try:
-                publisher = PlateMqttPublisher.__new__(PlateMqttPublisher)
-                publisher.aoi_topic = "sushi/pi-01/config/cam-1/aoi"
-                publisher._aoi_updated = False
-                points = [[0.1, 0.1], [0.1, 0.9], [0.9, 0.9], [0.9, 0.1]]
-                publisher._handle_message(None, None, SimpleNamespace(
-                    topic=publisher.aoi_topic,
-                    payload=json.dumps({"points": points}).encode(),
-                ))
-                self.assertEqual(json.loads(Path(const.AOI_FILE).read_text()), points)
-                self.assertTrue(publisher.consume_aoi_updated())
-            finally:
-                const.AOI_FILE = original
+            publisher = PlateMqttPublisher.__new__(PlateMqttPublisher)
+            publisher.aoi_topic = "sushi/pi-01/config/cam-1/aoi"
+            publisher.aoi_file = Path(temporary_directory) / "aoi" / "cam-1.json"
+            publisher._aoi_updated = False
+            points = [[0.1, 0.1], [0.1, 0.9], [0.9, 0.9], [0.9, 0.1]]
+            publisher._handle_message(None, None, SimpleNamespace(
+                topic=publisher.aoi_topic,
+                payload=json.dumps({"points": points}).encode(),
+            ))
+            self.assertEqual(json.loads(publisher.aoi_file.read_text()), points)
+            self.assertTrue(publisher.consume_aoi_updated())
 
 
 if __name__ == "__main__":

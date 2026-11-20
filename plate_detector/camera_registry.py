@@ -7,6 +7,7 @@ import os
 import re
 import sys
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
@@ -299,3 +300,31 @@ def resolve_camera_index(
             f"Visible cameras: {', '.join(visible) or 'none'}"
         )
     return int(device.index), binding
+
+
+@dataclass
+class CameraSelection:
+    camera_index: int | None
+    camera_id: str
+    binding: dict | None
+    mqtt_camera_id: str
+
+
+def resolve_camera_selection(camera: int | None, camera_id: str = "", mqtt_camera_id: str = "") -> CameraSelection:
+    """Combine ``--camera``/``--camera-id``/``--mqtt-camera-id`` with saved USB bindings."""
+    camera_id = str(camera_id or "").strip()
+    binding = None
+    if camera_id:
+        if camera is None:
+            camera, binding = resolve_camera_index(camera_id)
+            print(f"Resolved {camera_id} to current camera index {camera} via saved USB path.")
+        else:
+            binding = binding_for(camera_id)
+    elif camera is not None:
+        binding = binding_for_index(camera)
+        if binding is not None:
+            camera_id = str(binding["camera_id"])
+    mqtt_camera_id = str(mqtt_camera_id or "").strip()
+    if not mqtt_camera_id and binding is not None:
+        mqtt_camera_id = str(binding.get("mqtt_camera_id", "")).strip()
+    return CameraSelection(camera, camera_id, binding, mqtt_camera_id or camera_id)
