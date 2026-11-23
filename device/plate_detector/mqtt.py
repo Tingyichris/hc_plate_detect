@@ -7,6 +7,7 @@ import logging
 import socket
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -35,6 +36,11 @@ def camera_topics(pi_id: str, camera_id: str) -> tuple[str, str]:
         f"sushi/{pi_id}/status/{camera_id}",
     )
 
+
+def mqtt_client_id(pi_id: str, camera_id: str) -> str:
+    """Return a unique client ID for this detector process."""
+    return f"{pi_id}-{camera_id}-{uuid.uuid4().hex[:12]}"
+
 @dataclass
 class PlateLifecycle:
     plate_class: str
@@ -52,6 +58,7 @@ class PlateMqttPublisher:
     def __init__(
         self,
         on_connected: Callable[[], None] | None = None,
+        on_snapshot_request: Callable[[], None] | None = None,
         camera_id: str | None = None,
         aoi_file: str | Path | None = None,
     ):
@@ -67,13 +74,14 @@ class PlateMqttPublisher:
         self.aoi_file = Path(const.project_path(aoi_file or const.AOI_FILE))
         self.topic, self.status_topic = camera_topics(pi_id, camera_id)
         self.aoi_topic = f"sushi/{pi_id}/config/{camera_id}/aoi"
+        self.screenshot_topic = f"sushi/{pi_id}/commands/{camera_id}/screenshot"
         self._aoi_updated = False
         self.plates: dict[int, PlateLifecycle] = {}
-        self.last_heartbeat = 0.0
-        self.client_id = f"{pi_id}-{camera_id}"
+        self.client_id = mqtt_client_id(pi_id, camera_id)
         self._connected = False
         self._closed = False
         self._on_connected = on_connected
+        self._on_snapshot_request = on_snapshot_request
         self._pending_payloads: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._pending_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -89,7 +97,7 @@ class PlateMqttPublisher:
         if username:
             self.client.username_pw_set(username, password)
 
-        offline = self._status_payload("offline")
+        offline = self._status_payload("offline", reason="lwt")
         self.client.will_set(self.status_topic, offline, qos=const.REPORT_MQTT_QOS, retain=True)
         self.client.on_connect = self._handle_connect
         self.client.on_disconnect = self._handle_disconnect
@@ -114,6 +122,7 @@ class PlateMqttPublisher:
         LOGGER.info("MQTT connected client_id=%s", self.client_id)
         self._publish_status("online")
         self.client.subscribe(self.aoi_topic, qos=const.REPORT_MQTT_QOS)
+        self.client.subscribe(self.screenshot_topic, qos=const.REPORT_MQTT_QOS)
         self._flush_pending_payloads()
         if self._on_connected:
             self._on_connected()
@@ -136,7 +145,12 @@ class PlateMqttPublisher:
         LOGGER.debug("MQTT paho log level=%s message=%s", level, message)
 
     def _handle_message(self, _client, _userdata, message) -> None:
-        if str(message.topic) != self.aoi_topic:
+        topic = str(message.topic)
+        if topic == getattr(self, "screenshot_topic", ""):
+            if self._on_snapshot_request:
+                self._on_snapshot_request()
+            return
+        if topic != self.aoi_topic:
             return
         try:
             points = json.loads(message.payload).get("points")
@@ -191,13 +205,16 @@ class PlateMqttPublisher:
             self._stop_event.wait(delay)
             delay = min(delay * 2, 60)
 
-    def _status_payload(self, state):
-        return json.dumps({"state": state}, separators=(",", ":"))
+    def _status_payload(self, state, reason=""):
+        payload = {"state": state}
+        if reason:
+            payload["reason"] = reason
+        return json.dumps(payload, separators=(",", ":"))
 
     def _publish_status(self, state):
         if not self._connected:
             LOGGER.warning("MQTT disconnected; status publish skipped")
-            return
+            return None
         info = self.client.publish(
             self.status_topic,
             self._status_payload(state),
@@ -206,7 +223,7 @@ class PlateMqttPublisher:
         )
         if info.rc != 0:
             LOGGER.error("MQTT status publish failed rc=%s", info.rc)
-        self.last_heartbeat = time.monotonic()
+        return info
 
     @staticmethod
     def _progress(instance, frame_shape):
@@ -272,8 +289,6 @@ class PlateMqttPublisher:
     def observe(self, instances, frame_shape):
         now = time.monotonic()
         emitted = []
-        if self._connected and now - self.last_heartbeat >= 10.0:
-            self._publish_status("online")
 
         visible = set()
         for instance in instances:
@@ -328,7 +343,12 @@ class PlateMqttPublisher:
         if self._closed:
             return
         if self._connected:
-            self._publish_status("offline")
+            info = self._publish_status("offline")
+            if info is not None and info.rc == 0:
+                try:
+                    info.wait_for_publish(timeout=2.0)
+                except (RuntimeError, ValueError):
+                    LOGGER.exception("MQTT offline status acknowledgement failed")
         self._closed = True
         self._stop_event.set()
         self.client.disconnect()

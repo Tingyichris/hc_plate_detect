@@ -83,16 +83,30 @@ class DetectorRuntime:
         self.tracker = create_tracker(CAMERA_FPS / PROCESS_EVERY_N_FRAMES)
         self.color_history = create_color_history()
         self.mqtt = None
+        self.latest_frame = None
         if const.MQTT_ENABLED:
             from .mqtt import PlateMqttPublisher
 
-            self.mqtt = PlateMqttPublisher(camera_id=mqtt_camera_id or None, aoi_file=aoi_file)
+            self.mqtt = PlateMqttPublisher(
+                camera_id=mqtt_camera_id or None,
+                aoi_file=aoi_file,
+                on_snapshot_request=self._request_snapshot,
+            )
         self.warp_enabled = DEFAULT_WARP_ENABLED
         self.latest: FrameResult | None = None
         self.last_error = ""
         self.last_debug_print = 0.0
-        self.last_snapshot_upload = float("-inf")
-        self.snapshot_thread = None
+
+    def _request_snapshot(self):
+        frame = self.latest_frame
+        if frame is None or self.mqtt is None:
+            return
+        camera_id = self.mqtt.status_topic.rsplit("/", 1)[-1]
+        threading.Thread(
+            target=upload_camera_snapshot,
+            args=(frame.copy(), camera_id),
+            daemon=True,
+        ).start()
 
     def _initial_aoi(self, frame):
         self.use_aoi = USE_AOI_DEFAULT
@@ -119,16 +133,6 @@ class DetectorRuntime:
             if updated is not None:
                 self.aoi_polygon = updated
                 self.use_aoi = True
-
-    def _maybe_upload_snapshot(self, frame):
-        now = time.monotonic()
-        interval = const.SNAPSHOT_INTERVAL_SECONDS
-        busy = self.snapshot_thread is not None and self.snapshot_thread.is_alive()
-        if not const.BACKEND_URL or interval <= 0 or busy or now - self.last_snapshot_upload < interval:
-            return
-        self.snapshot_thread = threading.Thread(target=upload_camera_snapshot, args=(frame.copy(),), daemon=True)
-        self.snapshot_thread.start()
-        self.last_snapshot_upload = now
 
     def _aoi_view(self, frame):
         if self.use_aoi:
@@ -250,8 +254,8 @@ class DetectorRuntime:
                     print("Camera frame could not be read.")
                     break
                 frame_index += 1
+                self.latest_frame = frame
                 self._refresh_aoi_from_mqtt(frame)
-                self._maybe_upload_snapshot(frame)
                 output, result = self._process_frame(frame_index, frame)
                 if output is None:
                     break
@@ -271,4 +275,5 @@ class DetectorRuntime:
                 observer.close()
             if self.mqtt is not None:
                 self.mqtt.close()
-            cv2.destroyAllWindows()
+            if self.show_window:
+                cv2.destroyAllWindows()
