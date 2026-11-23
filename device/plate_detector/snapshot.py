@@ -28,8 +28,7 @@ def upload_camera_snapshot(frame, camera_id: str = ""):
            f"{urllib.parse.quote(source_id, safe='')}")
     request = urllib.request.Request(
         url, data=encoded.tobytes(), method="POST",
-        headers={"Content-Type": "image/jpeg",
-                 "Authorization": f"Bearer {const.BACKEND_SERVICE_TOKEN}"},
+        headers={"Content-Type": "image/jpeg"},
     )
     try:
         with urllib.request.urlopen(request, timeout=5, context=backend_ssl_context()):
