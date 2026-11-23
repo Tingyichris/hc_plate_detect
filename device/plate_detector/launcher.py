@@ -14,6 +14,11 @@ def add_camera_arguments(parser: argparse.ArgumentParser) -> None:
     selection.add_argument("--camera", type=int, help="explicit current camera index")
     selection.add_argument("--camera-id", default="", help="saved logical camera ID")
     parser.add_argument("--mqtt-camera-id", default="", help="override the binding/default MQTT camera ID")
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="run without an OpenCV display window (for systemd/SSH)",
+    )
 
 
 def build_runtime(args, identity=None, observers=(), show_window=True):
@@ -33,7 +38,7 @@ def build_runtime(args, identity=None, observers=(), show_window=True):
         mqtt_camera_id=selection.mqtt_camera_id,
         identity=identity,
         observers=observers,
-        show_window=show_window,
+        show_window=show_window and not bool(getattr(args, "headless", False)),
     )
 
 

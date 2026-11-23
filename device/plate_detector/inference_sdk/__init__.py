@@ -1,6 +1,5 @@
 import base64
 import os
-import uuid
 from dataclasses import dataclass
 
 import cv2
@@ -25,26 +24,14 @@ class InferenceHTTPClient:
         self.config = configuration
 
     def infer(self, image, model_id: str):
-        payload = {
-            "id": str(uuid.uuid4()),
-            "api_key": self.api_key,
-            "model_id": model_id,
-            "image": {
-                "type": "base64",
-                "value": _image_to_base64(image),
-            },
-        }
-
-        if self.config.confidence_threshold is not None:
-            payload["confidence"] = self.config.confidence_threshold
-
-        if self.config.iou_threshold is not None:
-            payload["iou_threshold"] = self.config.iou_threshold
-
-        endpoint = _endpoint_for_model(model_id)
+        image_data = _image_to_base64(image)
         response = requests.post(
-            f"{self.api_url}{endpoint}",
-            json=payload,
+            f"{self.api_url}/{model_id.lstrip('/')}",
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+            data=image_data,
             timeout=120,
         )
         response.raise_for_status()

@@ -20,7 +20,7 @@ CAMERA_HEIGHT = 720
 CAMERA_FPS = 30
 
 # Inference
-INFERENCE_URL = "http://192.168.100.69:9001"
+INFERENCE_URL = "https://serverless.roboflow.com"
 # Deployment credential. Keep this file private when a real key is assigned.
 INFERENCE_API_KEY = "BVx5V2cFNjfZVkscdtcb"
 INFERENCE_MODEL_ID = "-v4qph/-j7pjz-4-yolo26n-seg-t1"
@@ -49,6 +49,7 @@ MQTT_KEEPALIVE = 30
 MQTT_CAMERA_ID = "cam-1"
 BACKEND_URL = "https://192.168.100.69"
 BACKEND_SERVICE_TOKEN = "dev-service-token"
+BACKEND_CA_CERT = "certs/hcdmap.crt"
 SNAPSHOT_INTERVAL_SECONDS = 5.0
 MQTT_DISAPPEAR_CONFIRM_SECONDS = 2.3
 MQTT_EXIT_APPROACH_RATIO = 0.35

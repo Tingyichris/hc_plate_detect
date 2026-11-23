@@ -1,12 +1,12 @@
 [Unit]
 Description=Plate detection service
 Wants=network-online.target
-After=network-online.target graphical-session.target
+After=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=/home/hc/plate_detect/device
-ExecStart=/home/hc/plate_detect/.venv/bin/python /home/hc/plate_detect/device/main.py detect --camera 0
+ExecStart=/home/hc/plate_detect/.venv/bin/python /home/hc/plate_detect/device/main.py detect --camera-id cam-1 --headless
 Environment=PYTHONUNBUFFERED=1
 Environment=SSL_CERT_FILE=/home/hc/plate_detect/device/detector_config/hcdmap.crt
 Environment=REQUESTS_CA_BUNDLE=/home/hc/plate_detect/device/detector_config/hcdmap.crt

@@ -11,10 +11,10 @@ import main
 
 class MainTest(unittest.TestCase):
     def test_detect_subcommand_forwards_arguments(self):
-        with patch.object(sys, "argv", ["main.py", "detect", "--camera", "2"]):
+        with patch.object(sys, "argv", ["main.py", "detect", "--camera", "2", "--headless"]):
             with patch.object(main, "_detect") as handler:
                 main.main()
-                self.assertEqual(sys.argv, ["main.py", "--camera", "2"])
+                self.assertEqual(sys.argv, ["main.py", "--camera", "2", "--headless"])
         handler.assert_called_once_with()
 
     def test_list_cameras_dispatches(self):

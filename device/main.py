@@ -11,7 +11,7 @@ import sys
 HELP = """\
 Plate detector (device)
 
-  python main.py detect [--camera CAMERA_INDEX | --camera-id LOGICAL_ID] [--mqtt-camera-id ID]
+  python main.py detect [--camera CAMERA_INDEX | --camera-id LOGICAL_ID] [--mqtt-camera-id ID] [--headless]
   python main.py --list-cameras
   python main.py camera-bindings  # auto-bind all detected USB ports
   python main.py camera-bind --camera N --camera-id ID  # optional manual override
