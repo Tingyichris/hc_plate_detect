@@ -14,6 +14,7 @@ from plate_detector.camera_registry import DEFAULT_CONFIG_FILE, load_device_conf
 ROOT = Path(__file__).resolve().parent
 children: dict[str, subprocess.Popen] = {}
 stopping = False
+START_DELAY_SECONDS = 5
 
 
 def camera_ids() -> set[str]:
@@ -38,7 +39,11 @@ def stop_all(*_args) -> None:
 
 def reconcile() -> None:
     wanted = camera_ids()
-    for camera_id in sorted(wanted - children.keys()):
+    missing = sorted(wanted - children.keys())
+    # Start only one camera per supervision cycle.  USB/OpenCV initialization
+    # can briefly contend when several cameras are opened at the same time.
+    if missing:
+        camera_id = missing[0]
         print(f"Starting detector for {camera_id}", flush=True)
         children[camera_id] = subprocess.Popen(
             [sys.executable, str(ROOT / "main.py"), "detect", "--camera-id", camera_id, "--headless"],
@@ -58,7 +63,7 @@ def main() -> None:
             if child.poll() is not None:
                 print(f"Detector {camera_id} exited ({child.returncode}); restarting", flush=True)
                 children.pop(camera_id)
-        time.sleep(5)
+        time.sleep(START_DELAY_SECONDS)
     for child in children.values():
         child.wait(timeout=10)
 
