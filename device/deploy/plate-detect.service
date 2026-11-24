@@ -6,12 +6,12 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/hc/plate_detect/device
-ExecStart=/home/hc/plate_detect/.venv/bin/python /home/hc/plate_detect/device/main.py detect --camera-id cam-1 --headless
+ExecStart=/home/hc/plate_detect/.venv/bin/python /home/hc/plate_detect/device/run_all_cameras.py
 Environment=PYTHONUNBUFFERED=1
 Environment=SSL_CERT_FILE=/home/hc/plate_detect/device/detector_config/hcdmap.crt
 Environment=REQUESTS_CA_BUNDLE=/home/hc/plate_detect/device/detector_config/hcdmap.crt
-Restart=on-failure
+Restart=always
 RestartSec=10
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target
