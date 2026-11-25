@@ -8,7 +8,13 @@ import sys
 import time
 from pathlib import Path
 
-from plate_detector.camera_registry import DEFAULT_CONFIG_FILE, auto_bind_devices, load_device_config
+from plate_detector.camera_registry import (
+    DEFAULT_CONFIG_FILE,
+    auto_bind_devices,
+    enumerate_devices,
+    load_device_config,
+    resolve_camera_index,
+)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -41,10 +47,24 @@ def reconcile() -> None:
     # Re-scan USB cameras so a camera inserted while the service is running
     # is persisted as a new logical cam-N before children are reconciled.
     try:
-        auto_bind_devices()
+        available = enumerate_devices()
+        auto_bind_devices(devices=available)
     except Exception as exc:
         print(f"Unable to refresh camera bindings: {exc}", flush=True)
+        available = []
     wanted = camera_ids()
+    # Do not let disconnected cameras starve cameras that are currently
+    # plugged in.  Resolve each binding against this scan before supervising
+    # a detector process, so a lone cam-4 can start even when cam-1/cam-2 are
+    # absent.
+    present: set[str] = set()
+    for camera_id in wanted:
+        try:
+            resolve_camera_index(camera_id, devices=available)
+        except (LookupError, ValueError):
+            continue
+        present.add(camera_id)
+    wanted = present
     missing = sorted(wanted - children.keys())
     # Start only one camera per supervision cycle.  USB/OpenCV initialization
     # can briefly contend when several cameras are opened at the same time.
