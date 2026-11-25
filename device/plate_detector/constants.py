@@ -20,11 +20,11 @@ CAMERA_HEIGHT = 720
 CAMERA_FPS = 30
 
 # Inference
-INFERENCE_URL = "https://serverless.roboflow.com"
-# Deployment credential. Keep this file private when a real key is assigned.
+INFERENCE_URL = "http://192.168.100.69:9001"
+# Local hc_vision_api credential. Keep this file private when a real key is assigned.
 INFERENCE_API_KEY = "hMIPjp93tGSHjmnDgFVr"
-INFERENCE_MODEL_ID = "chrisyi-1027-gmail-com/-5vrm3-1-yolo26n-seg-t1"
-INFERENCE_TARGET_CLASS = ""
+INFERENCE_MODEL_ID = "-v4qph/-j7pjz-4-yolo26n-seg-t1"
+INFERENCE_TARGET_CLASS = "plate"
 
 # AOI
 AOI_ENABLED = True
