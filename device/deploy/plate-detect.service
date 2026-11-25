@@ -8,8 +8,6 @@ Type=simple
 WorkingDirectory=/home/hc/plate_detect/device
 ExecStart=/home/hc/plate_detect/venv/bin/python /home/hc/plate_detect/device/run_all_cameras.py
 Environment=PYTHONUNBUFFERED=1
-Environment=SSL_CERT_FILE=/home/hc/plate_detect/device/detector_config/hcdmap.crt
-Environment=REQUESTS_CA_BUNDLE=/home/hc/plate_detect/device/detector_config/hcdmap.crt
 Restart=always
 RestartSec=10
 
