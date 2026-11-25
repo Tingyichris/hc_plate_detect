@@ -11,6 +11,7 @@ from pathlib import Path
 from plate_detector.camera_registry import (
     DEFAULT_CONFIG_FILE,
     auto_bind_devices,
+    binding_for,
     enumerate_devices,
     load_device_config,
     resolve_camera_index,
@@ -44,11 +45,10 @@ def stop_all(*_args) -> None:
 
 
 def reconcile() -> None:
-    # Re-scan USB cameras so a camera inserted while the service is running
-    # is persisted as a new logical cam-N before children are reconciled.
+    # Re-scan USB cameras for availability only.  Runtime discovery must not
+    # rewrite the persistent logical-camera bindings.
     try:
         available = enumerate_devices()
-        auto_bind_devices(devices=available)
     except Exception as exc:
         print(f"Unable to refresh camera bindings: {exc}", flush=True)
         available = []
@@ -59,6 +59,8 @@ def reconcile() -> None:
     # absent.
     present: set[str] = set()
     for camera_id in wanted:
+        if binding_for(camera_id, DEFAULT_CONFIG_FILE) is None:
+            continue
         try:
             resolve_camera_index(camera_id, devices=available)
         except (LookupError, ValueError):
@@ -81,6 +83,12 @@ def reconcile() -> None:
 
 
 def main() -> None:
+    # Bind once at startup.  From this point on, hot-plug scans may start or
+    # stop existing logical cameras, but must never create new cam-N IDs.
+    try:
+        auto_bind_devices()
+    except Exception as exc:
+        print(f"Unable to initialize camera bindings: {exc}", flush=True)
     signal.signal(signal.SIGTERM, stop_all)
     signal.signal(signal.SIGINT, stop_all)
     while not stopping:
