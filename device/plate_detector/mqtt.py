@@ -79,6 +79,7 @@ class PlateMqttPublisher:
         self.plates: dict[int, PlateLifecycle] = {}
         self.client_id = mqtt_client_id(pi_id, camera_id)
         self._connected = False
+        self._ever_connected = False
         self._closed = False
         self._on_connected = on_connected
         self._on_snapshot_request = on_snapshot_request
@@ -120,6 +121,7 @@ class PlateMqttPublisher:
         if not self._connected:
             LOGGER.error("MQTT connect failed reason=%s", reason_code)
             return
+        self._ever_connected = True
         LOGGER.info("MQTT connected client_id=%s", self.client_id)
         self._publish_status("online")
         self.client.subscribe(self.aoi_topic, qos=const.REPORT_MQTT_QOS)
@@ -195,15 +197,14 @@ class PlateMqttPublisher:
                     attempt, const.REPORT_MQTT_BROKER_HOST, const.REPORT_MQTT_BROKER_PORT,
                 )
                 with self._connect_lock:
-                    # A broker-side close can leave the old paho loop holding
-                    # a stale socket. Stop it before creating a fresh loop.
-                    self.client.loop_stop(force=True)
-                    self.client.connect(
-                        const.REPORT_MQTT_BROKER_HOST,
-                        const.REPORT_MQTT_BROKER_PORT,
-                        keepalive=const.MQTT_KEEPALIVE,
-                    )
-                    self.client.loop_start()
+                    if self._ever_connected:
+                        self.client.reconnect()
+                    else:
+                        self.client.connect(
+                            const.REPORT_MQTT_BROKER_HOST,
+                            const.REPORT_MQTT_BROKER_PORT,
+                            keepalive=const.MQTT_KEEPALIVE,
+                        )
                 return
             except (socket.gaierror, OSError):
                 LOGGER.exception(
@@ -363,7 +364,7 @@ class PlateMqttPublisher:
         connect_lock = getattr(self, "_connect_lock", threading.Lock())
         with connect_lock:
             self.client.disconnect()
-            self.client.loop_stop(force=True)
+            self.client.loop_stop()
         if (
             self._connect_retry_thread
             and self._connect_retry_thread is not threading.current_thread()
