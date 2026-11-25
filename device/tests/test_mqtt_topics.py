@@ -74,7 +74,7 @@ class MqttTopicTest(unittest.TestCase):
         publisher._publish_status.assert_called_once_with("offline")
         publish_info.wait_for_publish.assert_called_once_with(timeout=2.0)
         publisher.client.disconnect.assert_called_once_with()
-        publisher.client.loop_stop.assert_called_once_with()
+        publisher.client.loop_stop.assert_called_once_with(force=True)
 
 
 if __name__ == "__main__":
