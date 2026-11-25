@@ -66,6 +66,20 @@ class CameraRegistryTest(unittest.TestCase):
             by_path = {item["device_path"]: item["camera_id"] for item in bindings}
             self.assertEqual(by_path, {"port-b": "cam-1", "port-a": "cam-2"})
 
+    def test_linux_physical_port_keeps_camera_id_when_other_port_is_missing(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "device_config.json"
+            devices = [
+                camera(0, "/dev/v4l/by-path/platform-usb-0:1.1:1.0"),
+                camera(4, "/dev/v4l/by-path/platform-usb-0:1.4:1.0"),
+            ]
+            bindings = auto_bind_devices(path=path, devices=devices)
+            by_path = {item["device_path"]: item["camera_id"] for item in bindings}
+            self.assertEqual(by_path, {
+                "/dev/v4l/by-path/platform-usb-0:1.1:1.0": "cam-1",
+                "/dev/v4l/by-path/platform-usb-0:1.4:1.0": "cam-4",
+            })
+
     def test_raspberry_pi_isp_nodes_are_never_bound(self):
         devices = [
             camera(22, "isp-1", "bcm2835-isp-capture1"),

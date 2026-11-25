@@ -80,6 +80,18 @@ def _device_port_path(device) -> str:
     return device_path
 
 
+def _fixed_camera_id(device_path: str) -> str | None:
+    """Map a Linux USB hub port to its permanent logical camera ID.
+
+    The final USB port number is physical (for example ``usb-0:1.3``), while
+    ``/dev/videoX`` and OpenCV indexes are only runtime enumeration details.
+    """
+    match = re.search(r"usb-\d+:\d+\.(\d+):", str(device_path or ""))
+    if not match:
+        return None
+    return f"cam-{int(match.group(1))}"
+
+
 def auto_bind_devices(path: Path = DEFAULT_CONFIG_FILE, devices: Iterable | None = None) -> list[dict]:
     """Bind every newly discovered physical USB port to the next local cam-N ID."""
     available = [
@@ -129,7 +141,9 @@ def auto_bind_devices(path: Path = DEFAULT_CONFIG_FILE, devices: Iterable | None
         port_path = _device_port_path(device)
         if normalized_port in bound_paths:
             continue
-        camera_id = f"cam-{next_number}"
+        camera_id = _fixed_camera_id(port_path) or f"cam-{next_number}"
+        if any(str(item.get("camera_id", "")) == camera_id for item in bindings):
+            camera_id = f"cam-{next_number}"
         next_number += 1
         bindings.append({
             "camera_id": camera_id,
