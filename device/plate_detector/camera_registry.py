@@ -107,12 +107,35 @@ def auto_bind_devices(path: Path = DEFAULT_CONFIG_FILE, devices: Iterable | None
 
     data = load_device_config(path)
     # Drop bindings an older version created for Raspberry Pi platform video nodes.
-    bindings = [
-        binding
-        for binding in data["cameras"]
-        if is_camera_device(SimpleNamespace(name=binding.get("device_name", "")))
-    ]
-    changed = len(bindings) != len(data["cameras"])
+    bindings = []
+    seen_paths: set[str] = set()
+    seen_camera_ids: set[str] = set()
+    changed = False
+    for binding in data["cameras"]:
+        if not is_camera_device(SimpleNamespace(name=binding.get("device_name", ""))):
+            changed = True
+            continue
+        saved_path = str(binding.get("device_path", "")).strip()
+        normalized_saved = _normalized_path(saved_path)
+        # A /dev/videoX entry is never a stable binding. Drop it when the
+        # registry is reconciled; the physical-port entries will be recreated.
+        if sys.platform.startswith("linux") and normalized_saved.startswith("/dev/video"):
+            changed = True
+            continue
+        fixed_id = _fixed_camera_id(saved_path)
+        if fixed_id:
+            if str(binding.get("camera_id", "")) != fixed_id:
+                binding["camera_id"] = fixed_id
+                binding["mqtt_camera_id"] = fixed_id
+                changed = True
+        camera_id = str(binding.get("camera_id", "")).strip()
+        if normalized_saved in seen_paths or (camera_id and camera_id in seen_camera_ids):
+            changed = True
+            continue
+        seen_paths.add(normalized_saved)
+        if camera_id:
+            seen_camera_ids.add(camera_id)
+        bindings.append(binding)
 
     # Migrate older Linux bindings that stored /dev/videoN to the stable udev
     # by-path identity while the old device node is still available.
@@ -141,10 +164,12 @@ def auto_bind_devices(path: Path = DEFAULT_CONFIG_FILE, devices: Iterable | None
         port_path = _device_port_path(device)
         if normalized_port in bound_paths:
             continue
-        camera_id = _fixed_camera_id(port_path) or f"cam-{next_number}"
-        if any(str(item.get("camera_id", "")) == camera_id for item in bindings):
+        camera_id = _fixed_camera_id(port_path)
+        if camera_id and camera_id in seen_camera_ids:
+            continue
+        if not camera_id:
             camera_id = f"cam-{next_number}"
-        next_number += 1
+            next_number += 1
         bindings.append({
             "camera_id": camera_id,
             "mqtt_camera_id": camera_id,
@@ -157,6 +182,7 @@ def auto_bind_devices(path: Path = DEFAULT_CONFIG_FILE, devices: Iterable | None
             "upstream_camera_id": "",
             "downstream_camera_id": "",
         })
+        seen_camera_ids.add(camera_id)
         bound_paths.add(normalized_port)
         changed = True
 
