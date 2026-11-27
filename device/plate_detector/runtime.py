@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
+import json
 from dataclasses import dataclass, field
 
 import cv2
@@ -47,6 +48,18 @@ class FrameResult:
     best_confidence: float = 0.0
     instances: list = field(default_factory=list)
     inference_ms: float = 0.0
+    capture_ms: float = 0.0
+    aoi_ms: float = 0.0
+    preprocess_ms: float = 0.0
+    api_total_ms: float = 0.0
+    queue_wait_ms: float = 0.0
+    api_inference_ms: float = 0.0
+    api_server_total_ms: float = 0.0
+    prediction_parse_ms: float = 0.0
+    tracking_ms: float = 0.0
+    postprocess_ms: float = 0.0
+    render_ms: float = 0.0
+    device_total_ms: float = 0.0
     plate_events: list = field(default_factory=list)
     preprocess_mode: str = PREPROCESS_MODE
     warp_active: bool = False
@@ -142,9 +155,19 @@ class DetectorRuntime:
 
     def _infer(self, result: FrameResult):
         started = time.perf_counter()
+        api_started = time.perf_counter()
         prediction = run_inference(self.client, result.model_input)
+        result.api_total_ms = (time.perf_counter() - api_started) * 1000.0
+        api_timing = prediction.get("timing", {})
+        if isinstance(api_timing, dict):
+            result.queue_wait_ms = float(api_timing.get("queue_wait_ms", 0.0) or 0.0)
+            result.api_inference_ms = float(api_timing.get("inference_ms", 0.0) or 0.0)
+            result.api_server_total_ms = float(api_timing.get("server_total_ms", 0.0) or 0.0)
+        parse_started = time.perf_counter()
         result.predictions, result.classes, result.best_confidence = describe_predictions(prediction)
+        result.prediction_parse_ms = (time.perf_counter() - parse_started) * 1000.0
         # Classification/reflection filtering uses the same calibrated image as inference.
+        tracking_started = time.perf_counter()
         result.instances = process_predictions(
             result=prediction,
             original_aoi=result.model_input,
@@ -154,6 +177,8 @@ class DetectorRuntime:
         result.inference_ms = (time.perf_counter() - started) * 1000.0
         shape = result.original_aoi.shape
         self.identity.update(result.instances, shape, result.frame_index, result.inference_ms)
+        result.tracking_ms = (time.perf_counter() - tracking_started) * 1000.0
+        postprocess_started = time.perf_counter()
         if self.mqtt is not None:
             result.plate_events = self.mqtt.observe(result.instances, shape)
             for event, plate_id, _plate_class in result.plate_events:
@@ -161,7 +186,26 @@ class DetectorRuntime:
                     self.identity.finalize_disappearance(plate_id, event)
         for observer in self.observers:
             observer.on_inference(result)
+        result.postprocess_ms = (time.perf_counter() - postprocess_started) * 1000.0
         self._debug_print(result)
+
+    def _timing_print(self, result: FrameResult):
+        payload = {
+            "frame_index": result.frame_index,
+            "capture_ms": round(result.capture_ms, 2),
+            "aoi_ms": round(result.aoi_ms, 2),
+            "preprocess_ms": round(result.preprocess_ms, 2),
+            "api_total_ms": round(result.api_total_ms, 2),
+            "queue_wait_ms": round(result.queue_wait_ms, 2),
+            "api_inference_ms": round(result.api_inference_ms, 2),
+            "api_server_total_ms": round(result.api_server_total_ms, 2),
+            "prediction_parse_ms": round(result.prediction_parse_ms, 2),
+            "tracking_ms": round(result.tracking_ms, 2),
+            "postprocess_ms": round(result.postprocess_ms, 2),
+            "render_ms": round(result.render_ms, 2),
+            "device_total_ms": round(result.device_total_ms, 2),
+        }
+        print("Timing:", json.dumps(payload, separators=(",", ":")), flush=True)
 
     def _debug_print(self, result: FrameResult):
         now = time.time()
@@ -180,14 +224,21 @@ class DetectorRuntime:
         )
         self.last_debug_print = now
 
-    def _process_frame(self, frame_index, frame):
+    def _process_frame(self, frame_index, frame, capture_ms=0.0):
+        device_started = time.perf_counter()
+        aoi_started = time.perf_counter()
         original_aoi, masked_aoi, aoi_x, aoi_y, inverse, warp_active = self._aoi_view(frame)
+        aoi_ms = (time.perf_counter() - aoi_started) * 1000.0
         if original_aoi is None or original_aoi.size == 0:
             print("AOI is empty.")
             return None, None
+        preprocess_started = time.perf_counter()
+        model_input = preprocess_aoi_for_inference(masked_aoi)
+        preprocess_ms = (time.perf_counter() - preprocess_started) * 1000.0
         result = FrameResult(
             frame_index=frame_index, frame=frame, original_aoi=original_aoi, masked_aoi=masked_aoi,
-            model_input=preprocess_aoi_for_inference(masked_aoi), warp_active=warp_active, use_aoi=self.use_aoi,
+            model_input=model_input, warp_active=warp_active, use_aoi=self.use_aoi,
+            capture_ms=capture_ms, aoi_ms=aoi_ms, preprocess_ms=preprocess_ms,
         )
         if frame_index == 1 or frame_index % PROCESS_EVERY_N_FRAMES == 0:
             try:
@@ -198,7 +249,13 @@ class DetectorRuntime:
                 self.latest = None
                 self.last_error = str(error)
                 print("Inference error:", repr(error))
-        return self._render(frame, result, aoi_x, aoi_y, inverse), result
+        render_started = time.perf_counter()
+        output = self._render(frame, result, aoi_x, aoi_y, inverse)
+        result.render_ms = (time.perf_counter() - render_started) * 1000.0
+        result.device_total_ms = capture_ms + (time.perf_counter() - device_started) * 1000.0
+        if result.api_total_ms > 0.0:
+            self._timing_print(result)
+        return output, result
 
     def _render(self, frame, result, aoi_x, aoi_y, inverse):
         latest = self.latest
@@ -249,14 +306,16 @@ class DetectorRuntime:
         frame_index = 0
         try:
             while True:
+                capture_started = time.perf_counter()
                 success, frame = capture.read()
+                capture_ms = (time.perf_counter() - capture_started) * 1000.0
                 if not success:
                     print("Camera frame could not be read.")
                     break
                 frame_index += 1
                 self.latest_frame = frame
                 self._refresh_aoi_from_mqtt(frame)
-                output, result = self._process_frame(frame_index, frame)
+                output, result = self._process_frame(frame_index, frame, capture_ms=capture_ms)
                 if output is None:
                     break
                 for observer in self.observers:
