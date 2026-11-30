@@ -68,7 +68,7 @@ class PlateIdentityTracker:
 
     state_class = PlateState
 
-    def __init__(self, reconnect_seconds: float = 2.0):
+    def __init__(self, reconnect_seconds: float = 3.5):
         self.started = time.perf_counter()
         self.reconnect_seconds = reconnect_seconds
         self.inference_index = 0
@@ -81,7 +81,7 @@ class PlateIdentityTracker:
     def _now(self) -> float:
         return time.perf_counter() - self.started
 
-    def _plate_for(self, tracker_id, box, now):
+    def _plate_for(self, tracker_id, box, color, now):
         if tracker_id in self.tracker_to_plate:
             return self.tracker_to_plate[tracker_id], False
         candidates = []
@@ -91,6 +91,11 @@ class PlateIdentityTracker:
                 continue
             gap = now - state.last_seen
             if state.last_box is None or gap <= 0 or gap > self.reconnect_seconds:
+                continue
+            progress = self._progress(box, self.frame_shape)
+            if state.last_progress is not None and progress < state.last_progress - 0.03:
+                continue
+            if state.last_color != "unknown" and color != "unknown" and color != state.last_color:
                 continue
             score = box_match_score(box, state.last_box)
             if score <= RECONNECT_BOX_SCORE_MAX:
@@ -140,7 +145,7 @@ class PlateIdentityTracker:
             tracker_id = int(item["tracker_id"])
             box = tuple(float(value) for value in item["xyxy"])
             color = item.get("stable_color", "unknown")
-            plate_id, reappeared = self._plate_for(tracker_id, box, now)
+            plate_id, reappeared = self._plate_for(tracker_id, box, color, now)
             state = self.states[plate_id]
             switched = (
                 state.observations > 0 and color != "unknown"
