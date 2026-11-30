@@ -1,6 +1,5 @@
 __pycache__/
 *.py[cod]
 outputs/
-self_check_aoi.json
 device/detector_config/camera_bindings.json
 runtime_logs/

@@ -19,7 +19,7 @@ AOI_POINT_COUNT = 4
 
 
 def resolve_aoi_file(camera_id: str = "", binding: dict | None = None) -> Path:
-    """Return the AOI file for a logical camera, falling back to plate.toml's AOI file."""
+    """Return the AOI file for a logical camera, falling back to constants.AOI_FILE."""
     configured = str((binding or {}).get("aoi_file") or "").strip()
     if configured:
         return Path(const.project_path(configured))

@@ -1,7 +1,7 @@
 """Controller for the standalone 10 cm distance stability self-check.
 
 This utility deliberately does not change the production detector, recorder,
-MQTT publisher, or config/plate.toml.  Edit the SELF-CHECK SETTINGS below and
+MQTT publisher, or device configuration.  Edit the SELF-CHECK SETTINGS below and
 run:
 
     python main.py --camera 1

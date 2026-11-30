@@ -1,4 +1,4 @@
-"""Detector tuning values derived from detector_config/plate.toml (see constants.py)."""
+"""Detector tuning values derived from the deployment constants (see constants.py)."""
 
 from . import constants as const
 
