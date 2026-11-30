@@ -68,22 +68,29 @@ def main() -> None:
         })
         represented.add(key)
 
-    matched = [row for row in rows if row.get("handoff_status") == "matched"]
-    correct = [row for row in matched if str(row.get("color_correct")) == "1"]
-    missing = [row for row in rows if row.get("handoff_status") == "downstream_missing"]
-    extra = [row for row in rows if row.get("handoff_status") == "downstream_extra"]
-    travel = [float(row["travel_time_s"]) for row in matched if row.get("travel_time_s")]
+    def status_count(status: str) -> int:
+        return sum(row.get("handoff_status") == status for row in rows)
+
+    fifo_paired = [row for row in rows if row.get("handoff_status") == "fifo_paired"]
+    color_agreement = sum(str(row.get("color_correct")) == "1" for row in fifo_paired)
+    travel = [float(row["travel_time_s"]) for row in fifo_paired if row.get("travel_time_s")]
     summary_path = directory / "handoff_summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     sent = len(received)
     summary.update({
         "upstream_received": sent,
-        "matched": len(matched),
-        "downstream_missing": len(missing),
-        "downstream_extra": len(extra),
-        "handoff_accuracy": len(matched) / sent if sent else None,
-        "color_accuracy_after_handoff": len(correct) / len(matched) if matched else None,
-        "end_to_end_accuracy": len(correct) / sent if sent else None,
+        "fifo_paired": len(fifo_paired),
+        "color_agreement_count": color_agreement,
+        "identity_unverified_count": len(fifo_paired),
+        "downstream_missing": status_count("downstream_missing"),
+        "downstream_extra": status_count("downstream_extra"),
+        "removed_between_cameras": status_count("removed_between_cameras"),
+        "removed_at_upstream": status_count("removed_at_upstream"),
+        "removed_at_downstream": status_count("removed_at_downstream"),
+        "fifo_pairing_rate": len(fifo_paired) / sent if sent else None,
+        "color_agreement_rate_among_fifo_pairs": (
+            color_agreement / len(fifo_paired) if fifo_paired else None
+        ),
         "travel_time_median_s": statistics.median(travel) if travel else None,
     })
     with (directory / "handoff_results.csv").open(
