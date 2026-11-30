@@ -6,7 +6,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from plate_detector.mqtt import PlateMqttPublisher, camera_topics, mqtt_client_id
+from plate_detector.mqtt import (
+    PLATE_COLOR_CODES, PlateMqttPublisher, camera_topics, mqtt_client_id,
+)
+from plate_detector.settings import COLOR_NAMES
 
 
 class MqttTopicTest(unittest.TestCase):
@@ -22,6 +25,9 @@ class MqttTopicTest(unittest.TestCase):
             camera_topics("pi-02", "cam-1"),
             ("sushi/pi-02/events/cam-1", "sushi/pi-02/status/cam-1"),
         )
+
+    def test_every_classified_color_has_a_map_color(self):
+        self.assertEqual(set(COLOR_NAMES) - set(PLATE_COLOR_CODES), set())
 
     def test_topic_wildcards_are_rejected(self):
         with self.assertRaises(ValueError):

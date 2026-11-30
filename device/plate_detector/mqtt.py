@@ -18,7 +18,7 @@ from . import constants as const
 LOGGER = logging.getLogger(__name__)
 
 PLATE_COLOR_CODES = {
-    "red": "#e0564c", "orange": "#f28c28", "green": "#4cae7a",
+    "red": "#e0564c", "orange": "#f28c28", "yellow": "#f2cf3a", "green": "#4cae7a",
     "light_green": "#88d66c", "white": "#f2f2f2", "gray": "#808080",
     "black": "#2f333d", "unknown": "#8892a6",
 }
