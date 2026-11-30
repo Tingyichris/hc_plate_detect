@@ -20,7 +20,7 @@ CAMERA_HEIGHT = 720
 CAMERA_FPS = 30
 
 # Inference
-INFERENCE_URL = "http://192.168.100.69:7000"
+INFERENCE_URL = "http://192.168.100.70:7000"
 # Local hc_vision_api credential. Keep this file private when a real key is assigned.
 INFERENCE_API_KEY = "hMIPjp93tGSHjmnDgFVr"
 INFERENCE_MODEL_ID = "-v4qph/-j7pjz-4-yolo26n-seg-t1"
