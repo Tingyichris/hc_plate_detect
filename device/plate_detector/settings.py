@@ -117,7 +117,7 @@ RING_EROSION_RATIO = 0.18
 # entrance has the larger ratio. Filled masks appear from COUNT to EXIT.
 ENTRY_LINE_RATIO = 0.85
 COUNTING_LINE_RATIO = 0.55
-EXIT_LINE_RATIO = 0.25
+EXIT_LINE_RATIO = 0.20
 
 # Drop duplicate detections when masks/boxes overlap too much.
 OVERLAP_SMALLER_AREA_THRESHOLD = 0.45
