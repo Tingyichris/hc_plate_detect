@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 ENTRY_LINE_RATIO = 0.85
 COUNTING_LINE_RATIO = 0.55
-EXIT_LINE_RATIO = 0.23
+EXIT_LINE_RATIO = 0.15
 RECONNECT_BOX_SCORE_MAX = 1.5
 
 
