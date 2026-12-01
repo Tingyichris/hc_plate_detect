@@ -35,6 +35,20 @@ class PlateIdentityTest(unittest.TestCase):
         self.assertEqual(first["persistent_plate_id"], second["persistent_plate_id"])
         self.assertEqual(self.tracker.states[first["persistent_plate_id"]].reappearances, 1)
 
+    def test_reconnects_a_plate_that_moved_forward_while_its_tracker_id_changed(self):
+        # Live cameras run at ~3 fps and a plate advances ~0.04 of the frame per inference,
+        # so after a missed frame it is ~0.08 closer to EXIT (smaller y) than last seen.
+        first = self.step(instance(1, 400))[0]
+        self.step()
+        second = self.step(instance(7, 362))[0]
+        self.assertEqual(first["persistent_plate_id"], second["persistent_plate_id"])
+
+    def test_does_not_reconnect_a_detection_behind_the_lost_plate(self):
+        first = self.step(instance(1, 300))[0]
+        self.step()
+        second = self.step(instance(7, 330))[0]
+        self.assertNotEqual(first["persistent_plate_id"], second["persistent_plate_id"])
+
     def test_finished_plate_is_never_revived(self):
         item = self.step(instance(1, 400))[0]
         self.tracker.finalize_disappearance(item["persistent_plate_id"], "exit")

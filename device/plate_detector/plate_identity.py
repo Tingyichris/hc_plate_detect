@@ -16,6 +16,7 @@ ENTRY_LINE_RATIO = 0.85
 COUNTING_LINE_RATIO = 0.55
 EXIT_LINE_RATIO = 0.15
 RECONNECT_BOX_SCORE_MAX = 1.5
+RECONNECT_BACKWARD_TOLERANCE = 0.03
 
 
 @dataclass
@@ -92,8 +93,13 @@ class PlateIdentityTracker:
             gap = now - state.last_seen
             if state.last_box is None or gap <= 0 or gap > self.reconnect_seconds:
                 continue
+            # Plates move toward EXIT, i.e. to a smaller progress; only a jump back toward
+            # ENTRY is implausible for the same plate.
             progress = self._progress(box, self.frame_shape)
-            if state.last_progress is not None and progress < state.last_progress - 0.03:
+            if (
+                state.last_progress is not None
+                and progress > state.last_progress + RECONNECT_BACKWARD_TOLERANCE
+            ):
                 continue
             if state.last_color != "unknown" and color != "unknown" and color != state.last_color:
                 continue
