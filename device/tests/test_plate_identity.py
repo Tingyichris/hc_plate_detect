@@ -49,6 +49,19 @@ class PlateIdentityTest(unittest.TestCase):
         second = self.step(instance(7, 330))[0]
         self.assertNotEqual(first["persistent_plate_id"], second["persistent_plate_id"])
 
+    def test_plate_crossing_exit_with_a_new_tracker_id_stays_the_same_plate(self):
+        # EXIT is at 0.35 of the frame height (y ~168 of 480).
+        first = self.step(instance(1, 300))[0]
+        self.step(instance(1, 200))
+        crossed = self.step(instance(9, 160))[0]
+        self.assertEqual(crossed.get("persistent_plate_id"), first["persistent_plate_id"])
+        self.assertEqual(crossed["tracking_stage"], "exit_candidate")
+
+    def test_new_detection_past_exit_does_not_start_a_plate(self):
+        late = self.step(instance(1, 100))[0]
+        self.assertTrue(late.get("ignore_after_exit"))
+        self.assertEqual(self.tracker.states, {})
+
     def test_finished_plate_is_never_revived(self):
         item = self.step(instance(1, 400))[0]
         self.tracker.finalize_disappearance(item["persistent_plate_id"], "exit")

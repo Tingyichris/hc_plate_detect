@@ -85,6 +85,17 @@ class PlateIdentityTracker:
     def _plate_for(self, tracker_id, box, color, now):
         if tracker_id in self.tracker_to_plate:
             return self.tracker_to_plate[tracker_id], False
+        plate_id = self._reconnect_target(box, color, now)
+        if plate_id is not None:
+            self.states[plate_id].reappearances += 1
+            return self._bind(tracker_id, plate_id), True
+        plate_id = self.next_plate_id
+        self.next_plate_id += 1
+        self.states[plate_id] = self.state_class(plate_id=plate_id, first_seen=now)
+        return self._bind(tracker_id, plate_id), False
+
+    def _reconnect_target(self, box, color, now):
+        """Return the lost, unfinished plate this detection most plausibly continues."""
         candidates = []
         for plate_id, state in self.states.items():
             # EXIT is terminal: a detection above it must never revive a finished plate.
@@ -106,14 +117,7 @@ class PlateIdentityTracker:
             score = box_match_score(box, state.last_box)
             if score <= RECONNECT_BOX_SCORE_MAX:
                 candidates.append((score, plate_id))
-        if candidates:
-            plate_id = min(candidates)[1]
-            self.states[plate_id].reappearances += 1
-            return self._bind(tracker_id, plate_id), True
-        plate_id = self.next_plate_id
-        self.next_plate_id += 1
-        self.states[plate_id] = self.state_class(plate_id=plate_id, first_seen=now)
-        return self._bind(tracker_id, plate_id), False
+        return min(candidates)[1] if candidates else None
 
     def _bind(self, tracker_id, plate_id):
         self.tracker_to_plate[tracker_id] = plate_id
@@ -123,8 +127,13 @@ class PlateIdentityTracker:
     def _progress(box, frame_shape) -> float:
         return box_center(box)[1] / max(1.0, float(frame_shape[0] - 1))
 
-    def _active_instances(self, instances, frame_shape):
-        """Drop observations after EXIT; keep the first crossing so it can finalize."""
+    def _active_instances(self, instances, frame_shape, now):
+        """Drop observations after EXIT; keep the first crossing so it can finalize.
+
+        Small plates near EXIT often get a new tracker ID on every inference, so an
+        unmapped detection past the EXIT line is kept when it continues a tracked plate;
+        it is only dropped when it would start a new one.
+        """
         active = []
         for item in instances:
             box = tuple(float(value) for value in item["xyxy"])
@@ -133,7 +142,11 @@ class PlateIdentityTracker:
             if mapped_state is not None and mapped_state.finished:
                 item["ignore_after_exit"] = True
                 continue
-            if mapped_plate_id is None and self._progress(box, frame_shape) <= EXIT_LINE_RATIO:
+            if (
+                mapped_plate_id is None
+                and self._progress(box, frame_shape) <= EXIT_LINE_RATIO
+                and self._reconnect_target(box, item.get("stable_color", "unknown"), now) is None
+            ):
                 item["ignore_after_exit"] = True
                 continue
             active.append(item)
@@ -144,7 +157,7 @@ class PlateIdentityTracker:
         now = self._now()
         self.inference_index += 1
         self.frame_shape = tuple(frame_shape[:2])
-        active = self._active_instances(instances, frame_shape)
+        active = self._active_instances(instances, frame_shape, now)
         self._on_frame(now, frame_index, inference_ms, active)
         visible = set()
         for index, item in enumerate(active):
