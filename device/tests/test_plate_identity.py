@@ -49,6 +49,12 @@ class PlateIdentityTest(unittest.TestCase):
         second = self.step(instance(7, 330))[0]
         self.assertNotEqual(first["persistent_plate_id"], second["persistent_plate_id"])
 
+    def test_new_detection_cannot_claim_plate_still_visible_under_its_tracker(self):
+        first = self.step(instance(1, 400))[0]
+        new, known = self.step(instance(7, 388), instance(1, 395))
+        self.assertEqual(known["persistent_plate_id"], first["persistent_plate_id"])
+        self.assertNotEqual(new["persistent_plate_id"], known["persistent_plate_id"])
+
     def test_plate_crossing_exit_with_a_new_tracker_id_stays_the_same_plate(self):
         # EXIT is at 0.35 of the frame height (y ~168 of 480).
         first = self.step(instance(1, 300))[0]
