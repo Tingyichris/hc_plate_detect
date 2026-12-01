@@ -52,7 +52,7 @@ BACKEND_SERVICE_TOKEN = "dev-service-token"
 BACKEND_CA_CERT = "certs/hcdmap.crt"
 SNAPSHOT_INTERVAL_SECONDS = 5.0
 MQTT_DISAPPEAR_CONFIRM_SECONDS = 2.3
-MQTT_EXIT_APPROACH_RATIO = 0.2
+MQTT_EXIT_APPROACH_RATIO = 0.35
 
 # Optional backend topology source. When configured, the active map is the
 # authority for this camera's immediate upstream/downstream neighbours.
