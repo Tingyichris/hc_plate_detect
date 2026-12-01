@@ -182,7 +182,7 @@ class DetectorRuntime:
         if self.mqtt is not None:
             result.plate_events = self.mqtt.observe(result.instances, shape)
             for event, plate_id, _plate_class in result.plate_events:
-                if event in {"exit", "catch"}:
+                if event in {"exit", "catch", "track_lost"}:
                     self.identity.finalize_disappearance(plate_id, event)
         for observer in self.observers:
             observer.on_inference(result)

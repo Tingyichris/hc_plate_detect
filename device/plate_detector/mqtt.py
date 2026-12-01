@@ -6,22 +6,17 @@ import json
 import logging
 import socket
 import threading
-import time
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 from . import constants as const
+from .mqtt_lifecycle import PlateLifecycle, PlateLifecyclePublishing
+from .mqtt_lifecycle import PLATE_COLOR_CODES as PLATE_COLOR_CODES
 
 
 LOGGER = logging.getLogger(__name__)
 
-PLATE_COLOR_CODES = {
-    "red": "#e0564c", "orange": "#f28c28", "yellow": "#f2cf3a", "green": "#4cae7a",
-    "light_green": "#88d66c", "white": "#f2f2f2", "gray": "#808080",
-    "black": "#2f333d", "unknown": "#8892a6",
-}
 
 
 def camera_topics(pi_id: str, camera_id: str) -> tuple[str, str]:
@@ -41,20 +36,7 @@ def mqtt_client_id(pi_id: str, camera_id: str) -> str:
     """Return a unique client ID for this detector process."""
     return f"{pi_id}-{camera_id}-{uuid.uuid4().hex[:12]}"
 
-@dataclass
-class PlateLifecycle:
-    plate_class: str
-    plate_color: str
-    last_seen: float
-    last_progress: float
-    moving_toward_exit: bool = False
-    exit_candidate: bool = False
-    missing_since: float | None = None
-    first_seen: float = 0.0
-    first_progress: float = 0.0
-
-
-class PlateMqttPublisher:
+class PlateMqttPublisher(PlateLifecyclePublishing):
     """Translate recorder-enriched detections into MQTT enter/update/exit events."""
 
     def __init__(
@@ -237,19 +219,6 @@ class PlateMqttPublisher:
             LOGGER.error("MQTT status publish failed rc=%s", info.rc)
         return info
 
-    @staticmethod
-    def _progress(instance, frame_shape):
-        _x1, y1, _x2, y2 = (float(value) for value in instance["xyxy"])
-        return ((y1 + y2) / 2.0) / max(1.0, float(frame_shape[0] - 1))
-
-    def _publish_event(self, event, plate_id, plate_class, plate_color):
-        payload = {
-            "event": event,
-            "plate_id": int(plate_id),
-            "class": str(plate_class),
-            "color": str(plate_color),
-        }
-        self._publish(self.topic, payload)
 
     @staticmethod
     def _pending_key(topic, payload):
@@ -298,69 +267,6 @@ class PlateMqttPublisher:
                 if self._pending_payloads.get(key) == payload:
                     del self._pending_payloads[key]
 
-    def observe(self, instances, frame_shape):
-        now = time.monotonic()
-        emitted = []
-
-        visible = set()
-        for instance in instances:
-            plate_id = instance.get("persistent_plate_id")
-            stage = instance.get("tracking_stage", "approaching")
-            if plate_id is None or stage == "approaching":
-                continue
-            plate_id = int(plate_id)
-            visible.add(plate_id)
-            plate_class = str(instance.get("stable_color", "unknown"))
-            plate_color = PLATE_COLOR_CODES.get(
-                plate_class.lower(), PLATE_COLOR_CODES["unknown"]
-            )
-            progress = self._progress(instance, frame_shape)
-            state = self.plates.get(plate_id)
-
-            if state is None:
-                state = PlateLifecycle(
-                    plate_class, plate_color, now, progress,
-                    first_seen=now, first_progress=progress,
-                )
-                self.plates[plate_id] = state
-                self._publish_event("entry", plate_id, plate_class, plate_color)
-                emitted.append(("entry", plate_id, plate_class))
-            else:
-                state.moving_toward_exit = progress <= state.last_progress + 0.01
-                state.plate_class = plate_class
-                state.plate_color = plate_color
-                state.last_seen = now
-                state.last_progress = progress
-                state.missing_since = None
-
-            if stage == "exit_candidate" or (
-                progress <= float(const.MQTT_EXIT_APPROACH_RATIO)
-                and state.moving_toward_exit
-            ):
-                state.exit_candidate = True
-
-        confirm_seconds = float(const.MQTT_DISAPPEAR_CONFIRM_SECONDS)
-        for plate_id, state in list(self.plates.items()):
-            if plate_id in visible:
-                continue
-            if state.missing_since is None:
-                state.missing_since = now
-                continue
-            if now - state.missing_since < confirm_seconds:
-                continue
-            event = "exit" if state.exit_candidate else "catch"
-            # Diagnostic: where each plate was first and last seen (0 = EXIT edge, 1 = ENTRY).
-            print("Lifecycle end:", json.dumps({
-                "topic": self.topic, "event": event, "plate_id": plate_id,
-                "class": state.plate_class,
-                "first_progress": round(state.first_progress, 3),
-                "last_progress": round(state.last_progress, 3),
-                "visible_s": round(state.last_seen - state.first_seen, 2),
-            }, separators=(",", ":")), flush=True)
-            self._publish_event(event, plate_id, state.plate_class, state.plate_color)
-            emitted.append((event, plate_id, state.plate_class))
-            del self.plates[plate_id]
-        return emitted
 
     def close(self):
         if self._closed:

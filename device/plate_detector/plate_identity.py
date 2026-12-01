@@ -41,10 +41,11 @@ class PlateState:
     exit_color: str = ""
     exit_candidate: bool = False
     caught_time: float | None = None
+    lost_time: float | None = None
 
     @property
     def finished(self) -> bool:
-        return self.exit_time is not None or self.caught_time is not None
+        return any(value is not None for value in (self.exit_time, self.caught_time, self.lost_time))
 
 
 def box_center(box):
@@ -227,12 +228,14 @@ class PlateIdentityTracker:
         state.last_progress = progress
 
     def finalize_disappearance(self, plate_id, event):
-        """Apply an MQTT ``exit``/``catch`` decision to the plate lifecycle."""
+        """Apply a terminal MQTT event to the local plate lifecycle."""
         state = self.states.get(int(plate_id))
-        if state is None or event not in {"exit", "catch"}:
+        if state is None or event not in {"exit", "catch", "track_lost"}:
             return
         now = self._now()
-        state.stage = "exited" if event == "exit" else "caught"
+        state.stage = {"exit": "exited", "catch": "caught", "track_lost": "lost"}[event]
+        if event == "track_lost":
+            state.lost_time = now
         if event == "catch":
             state.caught_time = now
         if event == "exit" and state.exit_time is None:
