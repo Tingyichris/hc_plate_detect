@@ -50,6 +50,8 @@ class PlateLifecycle:
     moving_toward_exit: bool = False
     exit_candidate: bool = False
     missing_since: float | None = None
+    first_seen: float = 0.0
+    first_progress: float = 0.0
 
 
 class PlateMqttPublisher:
@@ -316,7 +318,10 @@ class PlateMqttPublisher:
             state = self.plates.get(plate_id)
 
             if state is None:
-                state = PlateLifecycle(plate_class, plate_color, now, progress)
+                state = PlateLifecycle(
+                    plate_class, plate_color, now, progress,
+                    first_seen=now, first_progress=progress,
+                )
                 self.plates[plate_id] = state
                 self._publish_event("entry", plate_id, plate_class, plate_color)
                 emitted.append(("entry", plate_id, plate_class))
@@ -344,6 +349,14 @@ class PlateMqttPublisher:
             if now - state.missing_since < confirm_seconds:
                 continue
             event = "exit" if state.exit_candidate else "catch"
+            # Diagnostic: where each plate was first and last seen (0 = EXIT edge, 1 = ENTRY).
+            print("Lifecycle end:", json.dumps({
+                "topic": self.topic, "event": event, "plate_id": plate_id,
+                "class": state.plate_class,
+                "first_progress": round(state.first_progress, 3),
+                "last_progress": round(state.last_progress, 3),
+                "visible_s": round(state.last_seen - state.first_seen, 2),
+            }, separators=(",", ":")), flush=True)
             self._publish_event(event, plate_id, state.plate_class, state.plate_color)
             emitted.append((event, plate_id, state.plate_class))
             del self.plates[plate_id]
