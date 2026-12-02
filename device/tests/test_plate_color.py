@@ -6,7 +6,7 @@ from plate_detector.color import classify_plate_hls
 
 @pytest.mark.parametrize(
     ("shade", "evidence", "expected"),
-    [(128, "gray", "green"), (255, "white", "white"), (0, "black", "black")],
+    [(128, "gray", "light_green"), (255, "white", "white"), (0, "black", "black")],
 )
 def test_neutral_plate_color(shade, evidence, expected):
     image = np.full((96, 96, 3), shade, dtype=np.uint8)

@@ -257,8 +257,8 @@ def classify_plate_hls(aoi_image, polygon):
     if ratios.get(best_color, 0.0) < candidate_thresholds[best_color]:
         best_color = "unknown"
 
-    # Preserve gray evidence in the scores while assigning it to the green plate class.
-    return ("green" if best_color == "gray" else best_color), ratios, ring_mask
+    # Keep gray evidence in the scores for diagnostics.
+    return ("light_green" if best_color == "gray" else best_color), ratios, ring_mask
 
 
 def stable_color_from_history(history):
