@@ -17,8 +17,6 @@ from cv2_enumerate_cameras import enumerate_cameras
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_FILE = PROJECT_ROOT / "detector_config" / "device_config.json"
 LEGACY_BINDINGS_FILE = PROJECT_ROOT / "detector_config" / "camera_bindings.json"
-# Compatibility name for callers that imported the old constant.
-DEFAULT_BINDINGS_FILE = DEFAULT_CONFIG_FILE
 
 
 def _default_config() -> dict:
@@ -232,11 +230,6 @@ def save_device_config(data: dict, path: Path = DEFAULT_CONFIG_FILE) -> None:
     finally:
         if temporary.exists():
             temporary.unlink()
-
-
-def load_bindings(path: Path = DEFAULT_CONFIG_FILE) -> dict:
-    """Compatibility wrapper; new code should use load_device_config()."""
-    return load_device_config(path)
 
 
 def save_binding(

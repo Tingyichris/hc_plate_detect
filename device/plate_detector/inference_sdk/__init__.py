@@ -38,17 +38,6 @@ class InferenceHTTPClient:
         return response.json()
 
 
-def _endpoint_for_model(model_id: str) -> str:
-    lowered = model_id.lower()
-    # The deployed YOLO26 instance-segmentation model ID does not contain the
-    # literal word "seg", even though it returns polygon masks.  Keep it on
-    # the instance-segmentation endpoint instead of misrouting it to object
-    # detection and receiving a 404 from the local inference server.
-    if "seg" in lowered or "yolo26n" in lowered:
-        return "/infer/instance_segmentation"
-    return "/infer/object_detection"
-
-
 def _image_to_base64(image) -> str:
     if isinstance(image, (str, os.PathLike)):
         with open(image, "rb") as file:

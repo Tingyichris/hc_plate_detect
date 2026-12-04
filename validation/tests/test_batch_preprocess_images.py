@@ -49,7 +49,7 @@ class BatchPreprocessImagesTest(unittest.TestCase):
             self.assertTrue(processed_path.exists())
 
             decoded = batch.read_image(source)
-            normalized = batch.load_normalized_roi(roi_file)
+            normalized = batch.load_roi(roi_file)
             _expected_roi, expected_processed, _warped = batch.process_image(
                 decoded, normalized
             )

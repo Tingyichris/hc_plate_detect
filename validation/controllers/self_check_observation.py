@@ -383,7 +383,7 @@ class SelfCheckObservationMixin:
         # pass_id reappears later with the correct plate color.  This preserves
         # end-to-end continuity while still exposing the blind interval.
         recoverable_continuity = bool(baseline_pass_ids)
-        for index, metric in enumerate(metrics):
+        for metric in metrics:
             bin_start = float(metric["distance_start_cm"])
             current_results = {
                 int(row["pass_id"]): row

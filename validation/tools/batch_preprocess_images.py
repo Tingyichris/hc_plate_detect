@@ -47,10 +47,6 @@ def load_roi(path: Path) -> np.ndarray:
     return roi
 
 
-# Kept as the explicit public name used by replay tests and older callers.
-load_normalized_roi = load_roi
-
-
 def process_image(
     image: np.ndarray, normalized_roi: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, bool]:

@@ -183,8 +183,6 @@ def classify_plate_hls(aoi_image, polygon):
         segmentation_mask,
     )
 
-    hls = cv2.cvtColor(classification_image, cv2.COLOR_BGR2HLS)
-
     sample_pixels = select_color_sample_mask(
         segmentation_mask,
         ring_mask,
@@ -220,8 +218,6 @@ def classify_plate_hls(aoi_image, polygon):
         & usable_lightness
         & (original_saturation >= MIN_COLOR_SATURATION)
     )
-    color_count = int(np.count_nonzero(color_pixels))
-    chromatic_coverage = float(color_count) / sample_count
 
     lab = cv2.cvtColor(classification_image, cv2.COLOR_BGR2LAB)
     lab_scores = score_lab_color_votes(lab, color_pixels)

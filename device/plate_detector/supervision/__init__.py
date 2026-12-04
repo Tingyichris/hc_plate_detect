@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..geometry import box_iou
+
 
 class Detections:
     def __init__(self, xyxy, confidence=None, class_id=None, data=None, tracker_id=None):
@@ -51,7 +53,7 @@ class ByteTrack:
             match_id = None
             match_iou = 0.0
             for previous_id, previous_box in self.previous:
-                iou = _box_iou(box, previous_box)
+                iou = box_iou(box, previous_box)
                 if iou > match_iou:
                     match_iou = iou
                     match_id = previous_id
@@ -83,19 +85,3 @@ def _array_or_default(values, count, dtype):
     if values is None:
         return np.empty((count,), dtype=dtype)
     return np.asarray(values, dtype=dtype)
-
-
-def _box_iou(first, second):
-    x1 = max(float(first[0]), float(second[0]))
-    y1 = max(float(first[1]), float(second[1]))
-    x2 = min(float(first[2]), float(second[2]))
-    y2 = min(float(first[3]), float(second[3]))
-
-    intersection = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-    first_area = max(0.0, float(first[2] - first[0])) * max(0.0, float(first[3] - first[1]))
-    second_area = max(0.0, float(second[2] - second[0])) * max(0.0, float(second[3] - second[1]))
-    union = first_area + second_area - intersection
-
-    if union <= 0:
-        return 0.0
-    return intersection / union

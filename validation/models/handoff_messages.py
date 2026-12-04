@@ -160,8 +160,8 @@ class HandoffMessageMixin:
                                 self.rows.append(self._unarrived_row(
                                     entry, "removed_at_upstream"
                                 ))
-                        for local_pass_id, binding in list(
-                            self._matched_by_pass.items()
+                        for binding in list(
+                            self._matched_by_pass.values()
                         ):
                             if binding is entry:
                                 binding["removed"] = True

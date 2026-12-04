@@ -133,7 +133,6 @@ class HandoffUpstreamMixin:
             source["travel_time_s"] = float(item["travel_time_s"])
             bindings[int(target["pass_id"])] = source
         self._matched_by_pass = bindings
-        self._live_alignment_operations = operations
         self._alignment_candidates = candidates
 
     def _travel_window(self) -> tuple[float, float]:

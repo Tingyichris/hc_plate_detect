@@ -247,14 +247,3 @@ def markdown(evaluation: dict) -> str:
         "> Ground truth is stored separately from predictions. A null metric has a zero denominator.",
         "",
     ])
-
-
-def main() -> None:
-    """Compatibility entry point; CLI orchestration belongs to controllers."""
-    from validation.controllers.evaluate_run import main as controller_main
-
-    controller_main()
-
-
-if __name__ == "__main__":
-    main()

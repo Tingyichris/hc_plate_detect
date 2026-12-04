@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 import cv2
 import numpy as np
 
+from plate_detector.plate_identity import box_match_score
 from plate_detector.settings import MAX_COLOR_LIGHTNESS, MIN_COLOR_LIGHTNESS, MIN_COLOR_PIXELS, MIN_COLOR_SATURATION
 from . import self_check_context
 from .self_check_context import (
@@ -95,18 +96,7 @@ class SelfCheckLifecycleMixin:
     def _box_match_score(first, second):
         if first is None or second is None:
             return None
-        ax = (float(first[0]) + float(first[2])) / 2.0
-        ay = (float(first[1]) + float(first[3])) / 2.0
-        bx = (float(second[0]) + float(second[2])) / 2.0
-        by = (float(second[1]) + float(second[3])) / 2.0
-        scale = max(
-            20.0,
-            math.hypot(
-                float(second[2]) - float(second[0]),
-                float(second[3]) - float(second[1]),
-            ),
-        )
-        return math.hypot(ax - bx, ay - by) / scale
+        return box_match_score(first, second)
 
     def _new_pass(self, tracker_id, distance, now, inference_index, box=None):
         pass_id = self.next_pass_id

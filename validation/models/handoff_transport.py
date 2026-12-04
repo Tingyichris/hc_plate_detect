@@ -84,7 +84,6 @@ class HandoffTransportMixin:
         self._last_event_signature: dict[tuple[str, str], float] = {}
         self._peer_last_heartbeat: dict[str, float] = {}
         self._travel_samples: list[float] = []
-        self._live_alignment_operations: list[dict] = []
         self._alignment_candidates: list[dict] = []
         self._reported_unarrived: set[tuple[str, int]] = set()
         self.rows: list[dict] = []

@@ -10,7 +10,6 @@ from .self_check_context import (
     REQUIRED_DETECTION_LENGTH_CM,
     TRACK_LENGTH_CM,
     normalize_operational_colors,
-    parse_args,
 )
 from .self_check_recorder import SelfCheckRecorder
 from .self_check_runtime import main
@@ -27,5 +26,4 @@ __all__ = [
     "TRACK_LENGTH_CM",
     "main",
     "normalize_operational_colors",
-    "parse_args",
 ]

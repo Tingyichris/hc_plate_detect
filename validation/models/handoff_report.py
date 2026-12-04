@@ -15,7 +15,6 @@ def build_handoff_markdown(summary: dict, rows: list[dict]) -> str:
     matched_rows = [
         row for row in rows if row.get("handoff_status") == "fifo_paired"
     ]
-    correct_rows = [row for row in matched_rows if str(row.get("color_correct")) == "1"]
     missing_rows = [row for row in rows if row.get("handoff_status") == "downstream_missing"]
     pickup_rows = [
         row for row in rows
