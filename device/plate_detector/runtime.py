@@ -34,6 +34,10 @@ from .snapshot import upload_camera_snapshot
 WINDOW_TITLE = "Plate Segmentation + BBox + ByteTrack + HLS"
 
 
+def _fps(duration_ms: float) -> float:
+    return 1000.0 / duration_ms if duration_ms > 0.0 else 0.0
+
+
 @dataclass
 class FrameResult:
     """Everything one inference produced; handed to observers."""
@@ -51,6 +55,9 @@ class FrameResult:
     capture_ms: float = 0.0
     aoi_ms: float = 0.0
     preprocess_ms: float = 0.0
+    image_encode_ms: float = 0.0
+    api_http_wait_ms: float = 0.0
+    response_parse_ms: float = 0.0
     api_total_ms: float = 0.0
     queue_wait_ms: float = 0.0
     api_inference_ms: float = 0.0
@@ -60,6 +67,11 @@ class FrameResult:
     postprocess_ms: float = 0.0
     render_ms: float = 0.0
     device_total_ms: float = 0.0
+    capture_fps: float = 0.0
+    preprocess_fps: float = 0.0
+    api_fps: float = 0.0
+    render_fps: float = 0.0
+    device_fps: float = 0.0
     plate_events: list = field(default_factory=list)
     preprocess_mode: str = PREPROCESS_MODE
     warp_active: bool = False
@@ -159,6 +171,11 @@ class DetectorRuntime:
         prediction = run_inference(self.client, result.model_input)
         result.api_total_ms = (time.perf_counter() - api_started) * 1000.0
         api_timing = prediction.get("timing", {})
+        client_timing = prediction.get("_client_timing_ms", {})
+        if isinstance(client_timing, dict):
+            result.image_encode_ms = float(client_timing.get("image_encode_ms", 0.0) or 0.0)
+            result.api_http_wait_ms = float(client_timing.get("http_wait_ms", 0.0) or 0.0)
+            result.response_parse_ms = float(client_timing.get("response_parse_ms", 0.0) or 0.0)
         if isinstance(api_timing, dict):
             result.queue_wait_ms = float(api_timing.get("queue_wait_ms", 0.0) or 0.0)
             result.api_inference_ms = float(api_timing.get("inference_ms", 0.0) or 0.0)
@@ -195,6 +212,9 @@ class DetectorRuntime:
             "capture_ms": round(result.capture_ms, 2),
             "aoi_ms": round(result.aoi_ms, 2),
             "preprocess_ms": round(result.preprocess_ms, 2),
+            "image_encode_ms": round(result.image_encode_ms, 2),
+            "api_http_wait_ms": round(result.api_http_wait_ms, 2),
+            "response_parse_ms": round(result.response_parse_ms, 2),
             "api_total_ms": round(result.api_total_ms, 2),
             "queue_wait_ms": round(result.queue_wait_ms, 2),
             "api_inference_ms": round(result.api_inference_ms, 2),
@@ -204,6 +224,11 @@ class DetectorRuntime:
             "postprocess_ms": round(result.postprocess_ms, 2),
             "render_ms": round(result.render_ms, 2),
             "device_total_ms": round(result.device_total_ms, 2),
+            "capture_fps": round(result.capture_fps, 2),
+            "preprocess_fps": round(result.preprocess_fps, 2),
+            "api_fps": round(result.api_fps, 2),
+            "render_fps": round(result.render_fps, 2),
+            "device_fps": round(result.device_fps, 2),
         }
         print("Timing:", json.dumps(payload, separators=(",", ":")), flush=True)
 
@@ -253,6 +278,11 @@ class DetectorRuntime:
         output = self._render(frame, result, aoi_x, aoi_y, inverse)
         result.render_ms = (time.perf_counter() - render_started) * 1000.0
         result.device_total_ms = capture_ms + (time.perf_counter() - device_started) * 1000.0
+        result.capture_fps = _fps(result.capture_ms)
+        result.preprocess_fps = _fps(result.preprocess_ms)
+        result.api_fps = _fps(result.api_total_ms)
+        result.render_fps = _fps(result.render_ms)
+        result.device_fps = _fps(result.device_total_ms)
         if result.api_total_ms > 0.0:
             self._timing_print(result)
         return output, result

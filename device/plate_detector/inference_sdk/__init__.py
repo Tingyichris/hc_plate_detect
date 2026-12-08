@@ -1,5 +1,6 @@
 import base64
 import os
+import time
 from dataclasses import dataclass
 
 import cv2
@@ -24,7 +25,10 @@ class InferenceHTTPClient:
         self.config = configuration
 
     def infer(self, image, model_id: str):
+        encode_started = time.perf_counter()
         image_data = _image_to_base64(image)
+        image_encode_ms = (time.perf_counter() - encode_started) * 1000.0
+        request_started = time.perf_counter()
         response = requests.post(
             f"{self.api_url}/{model_id.lstrip('/')}",
             headers={
@@ -35,7 +39,17 @@ class InferenceHTTPClient:
             timeout=120,
         )
         response.raise_for_status()
-        return response.json()
+        response_parse_started = time.perf_counter()
+        result = response.json()
+        response_parse_ms = (time.perf_counter() - response_parse_started) * 1000.0
+        client_timing = {
+            "image_encode_ms": image_encode_ms,
+            "http_wait_ms": (response_parse_started - request_started) * 1000.0,
+            "response_parse_ms": response_parse_ms,
+        }
+        if isinstance(result, dict):
+            result["_client_timing_ms"] = client_timing
+        return result
 
 
 def _image_to_base64(image) -> str:
