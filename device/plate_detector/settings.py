@@ -9,6 +9,7 @@ API_URL = str(const.INFERENCE_URL)
 MODEL_ID = str(const.INFERENCE_MODEL_ID).strip()
 
 TARGET_CLASS = str(const.INFERENCE_TARGET_CLASS).strip()
+FOOD_CLASS = str(const.INFERENCE_FOOD_CLASS).strip()
 
 CAMERA_INDEX = int(const.CAMERA_INDEX)
 VIDEO_SOURCE = str(const.CAMERA_SOURCE).strip() or None

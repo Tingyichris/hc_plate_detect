@@ -25,6 +25,16 @@ INFERENCE_URL = "http://192.168.100.70:7000"
 INFERENCE_API_KEY = "hMIPjp93tGSHjmnDgFVr"
 INFERENCE_MODEL_ID = "-v4qph/-j7pjz-4-yolo26n-seg-t1"
 INFERENCE_TARGET_CLASS = "plate"
+# Food masks are never plates. They only tell dish recognition where to look.
+INFERENCE_FOOD_CLASS = "food"
+
+# Dish recognition. AI_train installs these files; they are not in git.
+# Without them plates are still detected, just without dish names.
+DISH_ENABLED = True
+DISH_MODEL_FILE = "models/dish.onnx"
+DISH_MENU_FILE = "models/dish_menu.json"
+DISH_CONFIDENCE = 0.90
+DISH_MIN_SHARPNESS = 30.0
 
 # AOI
 AOI_ENABLED = True

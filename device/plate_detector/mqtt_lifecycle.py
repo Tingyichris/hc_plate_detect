@@ -5,6 +5,8 @@ import time
 from dataclasses import dataclass
 
 from . import constants as const
+from .dish import UNKNOWN_DISH
+
 PLATE_COLOR_CODES = {
     "red": "#e0564c", "orange": "#f28c28", "yellow": "#f2cf3a", "green": "#4cae7a",
     "light_green": "#88d66c", "white": "#f2f2f2", "gray": "#808080",
@@ -21,6 +23,22 @@ class PlateLifecycle:
     exit_candidate: bool = False
     first_seen: float = 0.0
     first_progress: float = 0.0
+    entry_class: str = ""
+    entry_color: str = ""
+    dish: str | None = None  # None = dish recognition is off
+    dish_name: str = ""
+
+    def learn_dish(self, dish, dish_name) -> bool:
+        """Keep the last recognized dish; return True when it became known or changed."""
+        if dish is None or (dish == UNKNOWN_DISH and self.dish is not None):
+            return False
+        changed = dish not in (UNKNOWN_DISH, self.dish)
+        self.dish, self.dish_name = str(dish), str(dish_name)
+        return changed
+
+    def dish_details(self) -> dict:
+        """Payload fields; omitted entirely while dish recognition is off."""
+        return {} if self.dish is None else {"dish": self.dish, "dish_name": self.dish_name}
 
 
 class PlateLifecyclePublishing:
@@ -55,6 +73,8 @@ class PlateLifecyclePublishing:
             plate_color = PLATE_COLOR_CODES.get(
                 plate_class.lower(), PLATE_COLOR_CODES["unknown"]
             )
+            dish = instance.get("stable_dish")
+            dish_name = instance.get("dish_name", "")
             progress = self._progress(instance, frame_shape)
             state = self.plates.get(plate_id)
 
@@ -62,9 +82,13 @@ class PlateLifecyclePublishing:
                 state = PlateLifecycle(
                     plate_class, plate_color, now, progress,
                     first_seen=now, first_progress=progress,
+                    entry_class=plate_class, entry_color=plate_color,
                 )
+                state.learn_dish(dish, dish_name)
                 self.plates[plate_id] = state
-                self._publish_event("entry", plate_id, plate_class, plate_color)
+                self._publish_event(
+                    "entry", plate_id, plate_class, plate_color, **state.dish_details()
+                )
                 emitted.append(("entry", plate_id, plate_class))
             else:
                 state.moving_toward_exit = progress <= state.last_progress + 0.01
@@ -72,6 +96,14 @@ class PlateLifecyclePublishing:
                 state.plate_color = plate_color
                 state.last_seen = now
                 state.last_progress = progress
+                if state.learn_dish(dish, dish_name):
+                    # Repeat the entry color: a dish update must never change the color
+                    # that fusion matches and bills by.
+                    self._publish_event(
+                        "update", plate_id, state.entry_class, state.entry_color,
+                        **state.dish_details(),
+                    )
+                    emitted.append(("update", plate_id, state.entry_class))
 
             if stage == "exit_candidate" or (
                 progress <= float(const.MQTT_EXIT_APPROACH_RATIO)
@@ -102,7 +134,10 @@ class PlateLifecyclePublishing:
                 "visible_s": round(state.last_seen - state.first_seen, 2),
                 **details,
             }, separators=(",", ":")), flush=True)
-            self._publish_event(event, plate_id, state.plate_class, state.plate_color, **details)
+            self._publish_event(
+                event, plate_id, state.plate_class, state.plate_color,
+                **details, **state.dish_details(),
+            )
             emitted.append((event, plate_id, state.plate_class))
             del self.plates[plate_id]
         return emitted

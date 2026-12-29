@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 from .color import color_bgr
+from .dish import UNKNOWN_DISH
 from .geometry import interpolate_aoi_cross_section, project_box_to_frame
 from .settings import (
     COUNTING_LINE_RATIO,
@@ -303,6 +304,10 @@ def draw_tracked_instances(
         expected = instance.get("expected_color")
         if expected:
             label += f" GT={expected}"
+        # OpenCV fonts have no Chinese glyphs, so show the menu ID.
+        dish = instance.get("stable_dish", UNKNOWN_DISH)
+        if dish != UNKNOWN_DISH:
+            label += f" {dish}"
 
         cv2.putText(
             frame,

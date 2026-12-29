@@ -137,6 +137,10 @@ def save_detection_capture(
                 "confidence": float(instance.get("confidence", 0.0)),
                 "current_color": instance.get("current_color"),
                 "stable_color": instance.get("stable_color"),
+                "current_dish": instance.get("current_dish"),
+                "current_dish_confidence": instance.get("current_dish_confidence"),
+                "stable_dish": instance.get("stable_dish"),
+                "dish_name": instance.get("dish_name"),
                 "xyxy": np.asarray(instance["xyxy"]).astype(float).tolist(),
                 "polygon": np.asarray(instance["polygon"]).astype(int).tolist(),
             }

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from plate_detector.dish import UNKNOWN_DISH
 from plate_detector.plate_identity import PlateIdentityTracker, PlateState, box_center
 
 from .recorder_output import RecorderOutputMixin
@@ -28,6 +29,8 @@ class RecordedPlateState(PlateState):
     batch_id: int | None = None
     sequence: int | None = None
     expected_color: str = ""
+    last_dish: str = ""
+    last_dish_name: str = ""
 
 
 def duplicate_counts(instances) -> list[int]:
@@ -67,6 +70,7 @@ class BBoxAccuracyRecorder(RecorderOutputMixin, PlateIdentityTracker):
         self.error_points: list[tuple[int, int, float]] = []
         self.finalized = False
         self._duplicates: list[int] = []
+        self.dish_metadata: dict | None = None  # set by detect-record when recognition is on
         self.start_batch()
 
     def record(self, frame_index, inference_ms, instances, frame_shape):
@@ -136,6 +140,10 @@ class BBoxAccuracyRecorder(RecorderOutputMixin, PlateIdentityTracker):
                         progress, reappeared, switched):
         duplicates = self._duplicates[index]
         state.duplicate_frames += int(duplicates > 0)
+        dish = item.get("stable_dish", "")
+        if dish and (dish != UNKNOWN_DISH or not state.last_dish):
+            state.last_dish, state.last_dish_name = dish, item.get("dish_name", "")
+        dish_confidence = item.get("current_dish_confidence")
         cx, cy = box_center(box)
         row = dict.fromkeys(CSV_FIELDS, "")
         row.update({
@@ -152,6 +160,9 @@ class BBoxAccuracyRecorder(RecorderOutputMixin, PlateIdentityTracker):
             "color_switched": int(switched), "progress": round(progress, 4),
             "batch_id": state.batch_id or "", "sequence": state.sequence or "",
             "expected_color": state.expected_color, "stage": state.stage,
+            "current_dish": item.get("current_dish", ""),
+            "current_dish_confidence": "" if dish_confidence is None else dish_confidence,
+            "stable_dish": dish, "dish_name": item.get("dish_name", ""),
         })
         self.rows.append(row)
         item["batch_id"] = state.batch_id

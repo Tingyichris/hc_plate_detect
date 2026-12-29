@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 import time
 import json
+from collections import Counter
 from dataclasses import dataclass, field
 
 import cv2
@@ -16,9 +17,16 @@ import cv2
 from . import constants as const
 from .aoi import full_frame_polygon, load_aoi_polygon, load_or_select_aoi_polygon, select_aoi_polygon
 from .camera import open_source
+from .dish import DishRecognizer
 from .drawing import draw_aoi_overlay, draw_summary_panel, draw_tracked_instances, draw_tracking_guides
 from .geometry import prepare_aoi_view
-from .inference import create_inference_client, describe_predictions, preprocess_aoi_for_inference, run_inference
+from .inference import (
+    create_inference_client,
+    describe_predictions,
+    food_polygons,
+    preprocess_aoi_for_inference,
+    run_inference,
+)
 from .instances import create_color_history, create_tracker, process_predictions
 from .plate_identity import PlateIdentityTracker
 from .settings import (
@@ -64,6 +72,7 @@ class FrameResult:
     api_server_total_ms: float = 0.0
     prediction_parse_ms: float = 0.0
     tracking_ms: float = 0.0
+    dish_ms: float = 0.0
     postprocess_ms: float = 0.0
     render_ms: float = 0.0
     device_total_ms: float = 0.0
@@ -107,6 +116,7 @@ class DetectorRuntime:
         self.client = create_inference_client()
         self.tracker = create_tracker(CAMERA_FPS / PROCESS_EVERY_N_FRAMES)
         self.color_history = create_color_history()
+        self.dish_recognizer = DishRecognizer.from_settings(const)
         self.mqtt = None
         self.latest_frame = None
         if const.MQTT_ENABLED:
@@ -150,6 +160,8 @@ class DetectorRuntime:
     def _reset_tracking(self):
         self.tracker.reset()
         self.color_history.clear()
+        if self.dish_recognizer is not None:
+            self.dish_recognizer.reset()
         self.latest = None
 
     def _refresh_aoi_from_mqtt(self, frame):
@@ -191,6 +203,13 @@ class DetectorRuntime:
             tracker=self.tracker,
             color_history=self.color_history,
         )
+        if self.dish_recognizer is not None:
+            dish_started = time.perf_counter()
+            height, width = result.model_input.shape[:2]
+            self.dish_recognizer.annotate(
+                result.instances, food_polygons(prediction, width, height), result.model_input
+            )
+            result.dish_ms = (time.perf_counter() - dish_started) * 1000.0
         result.inference_ms = (time.perf_counter() - started) * 1000.0
         shape = result.original_aoi.shape
         self.identity.update(result.instances, shape, result.frame_index, result.inference_ms)
@@ -221,6 +240,7 @@ class DetectorRuntime:
             "api_server_total_ms": round(result.api_server_total_ms, 2),
             "prediction_parse_ms": round(result.prediction_parse_ms, 2),
             "tracking_ms": round(result.tracking_ms, 2),
+            "dish_ms": round(result.dish_ms, 2),
             "postprocess_ms": round(result.postprocess_ms, 2),
             "render_ms": round(result.render_ms, 2),
             "device_total_ms": round(result.device_total_ms, 2),
@@ -243,6 +263,7 @@ class DetectorRuntime:
             f"best={result.best_confidence:.2f}",
             f"tracked={len(result.instances)}",
             f"target={TARGET_CLASS or 'ALL'}",
+            f"dishes={dict(Counter(item['dish_name'] for item in result.instances if 'dish_name' in item))}",
             f"mode={result.preprocess_mode}",
             f"warp={'on' if result.warp_active else 'off'}",
             f"aoi={'on' if result.use_aoi else 'full'}",

@@ -14,6 +14,7 @@ from .settings import (
     CLEAN_CONTRAST_BRIGHTNESS,
     CLEAN_CONTRAST_CONTRAST,
     CONFIDENCE,
+    FOOD_CLASS,
     IOU_THRESHOLD,
     MODEL_ID,
     PREPROCESS_MODE,
@@ -110,6 +111,18 @@ def prediction_to_polygon(prediction, image_width, image_height):
     return polygon
 
 
+def food_polygons(result, image_width, image_height):
+    """Food masks of one inference result, for dish recognition."""
+    polygons = [
+        prediction_to_polygon(prediction, image_width, image_height)
+        for prediction in result.get("predictions", [])
+        if FOOD_CLASS
+        and str(prediction.get("class", "")) == FOOD_CLASS
+        and float(prediction.get("confidence", 0.0)) >= CONFIDENCE
+    ]
+    return [polygon for polygon in polygons if polygon is not None]
+
+
 def describe_predictions(result):
     predictions = result.get("predictions", [])
     classes = Counter(
@@ -143,6 +156,9 @@ def predictions_to_detections(result, aoi_width, aoi_height):
 
     for prediction in result.get("predictions", []):
         prediction_class = str(prediction.get("class", ""))
+
+        if FOOD_CLASS and prediction_class == FOOD_CLASS:
+            continue
 
         if TARGET_CLASS and prediction_class != TARGET_CLASS:
             continue

@@ -134,7 +134,10 @@ def main() -> None:
     parser.add_argument("--output-video", default="", help="also save the annotated stream as MP4")
     args = parser.parse_args()
     recorder, observers = build_observers(args)
-    build_runtime(args, identity=recorder, observers=observers).run()
+    runtime = build_runtime(args, identity=recorder, observers=observers)
+    if recorder is not None and runtime.dish_recognizer is not None:
+        recorder.dish_metadata = runtime.dish_recognizer.metadata()
+    runtime.run()
 
 
 if __name__ == "__main__":

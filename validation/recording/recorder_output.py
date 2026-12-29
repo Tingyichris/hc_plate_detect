@@ -97,7 +97,7 @@ class RecorderOutputMixin:
             "reappearances", "color_switches", "duplicate_frames", "batch_id",
             "sequence", "expected_color", "stage", "entry_time_s", "entry_color",
             "count_time_s", "count_color", "exit_time_s", "exit_color",
-            "final_correct",
+            "final_correct", "final_dish", "final_dish_name",
         ]
         self._write_csv("plates.csv", tracks, track_fields)
         summary = self._summary(batch_rows)
@@ -135,6 +135,8 @@ class RecorderOutputMixin:
                 int(state.exit_color == state.expected_color)
                 if state.exit_color and state.expected_color else ""
             ),
+            "final_dish": state.last_dish,
+            "final_dish_name": state.last_dish_name,
         }
 
     def _summary(self, batch_rows):
@@ -152,6 +154,10 @@ class RecorderOutputMixin:
             "inference_count": self.inference_index,
             "unique_plate_count": len(self.states),
             "observation_color_counts": dict(colors),
+            "plate_dish_counts": dict(Counter(
+                state.last_dish_name for state in self.states.values() if state.last_dish
+            )),
+            "dish_recognition": self.dish_metadata,
             "reappearance_count": sum(s.reappearances for s in self.states.values()),
             "color_switch_count": sum(s.color_switches for s in self.states.values()),
             "duplicate_frame_count": sum(s.duplicate_frames for s in self.states.values()),
