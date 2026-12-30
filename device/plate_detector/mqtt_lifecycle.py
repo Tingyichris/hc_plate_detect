@@ -10,7 +10,8 @@ from .dish import UNKNOWN_DISH
 PLATE_COLOR_CODES = {
     "red": "#e0564c", "orange": "#f28c28", "yellow": "#f2cf3a", "green": "#4cae7a",
     "light_green": "#88d66c", "white": "#f2f2f2", "gray": "#808080",
-    "black": "#2f333d", "unknown": "#8892a6",
+    "blue": "#3b74d1", "light_blue": "#7cc4e8", "purple": "#8e5bb5", "pink": "#ee9ab5",
+    "brown": "#8a5a3b", "black": "#2f333d", "unknown": "#8892a6",
 }
 
 @dataclass

@@ -1,6 +1,7 @@
 """Detector tuning values derived from the deployment constants (see constants.py)."""
 
 from . import constants as const
+from .store_colors import load_store_colors
 
 
 API_URL = str(const.INFERENCE_URL)
@@ -85,6 +86,13 @@ COLOR_NAMES = [
     "black",
     "unknown",
 ]
+# Each store can bring its own plate colors (see import_colors.py); without the
+# file the values above apply unchanged.
+_store_colors = load_store_colors(const.project_path("detector_config/plate_colors.json"))
+if _store_colors:
+    HLS_HUE_RANGES = {name: ranges for name, (ranges, _center) in _store_colors.items()}
+    LAB_COLOR_CENTERS = {name: center for name, (_ranges, center) in _store_colors.items()}
+    COLOR_NAMES = [*(name for name in _store_colors if name not in COLOR_NAMES), *COLOR_NAMES]
 
 # Detection input enhancement. The model and post-detection color filtering
 # both use this adjusted image so reflection suppression is consistent through

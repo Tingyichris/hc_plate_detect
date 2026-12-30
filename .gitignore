@@ -3,5 +3,8 @@ __pycache__/
 outputs/
 # Dish model files installed by AI_train
 device/models/
+# Per-store plate colors (import_colors.py)
+device/detector_config/plate_colors.json
+device/detector_config/plate_colors_backup/
 device/detector_config/camera_bindings.json
 runtime_logs/
